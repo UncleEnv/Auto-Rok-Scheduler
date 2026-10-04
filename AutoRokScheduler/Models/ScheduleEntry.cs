@@ -23,8 +23,12 @@ public sealed class ScheduleEntry
     public bool Enabled { get; set; } = true;
 
     /// <summary>
-    /// Last time this entry actually fired. Persisted so a same-day restart
-    /// does not re-fire, and so the 30s poll only fires once per day.
+    /// The day this entry's slot is accounted for — normally because it fired. Persisted so a
+    /// same-day restart does not re-fire, and so the 30s poll only fires once per day.
+    /// Also stamped by <see cref="Services.ScheduleEvaluator.ArmForNextOccurrence"/> when the
+    /// user adds, edits or enables an entry whose time has already gone by today: that day's
+    /// slot is then closed without running, because changing a schedule must never trigger the
+    /// bot. Only the date is ever read.
     /// </summary>
     public DateTime LastFired { get; set; } = DateTime.MinValue;
 

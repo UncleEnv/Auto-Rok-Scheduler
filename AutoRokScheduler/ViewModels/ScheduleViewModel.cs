@@ -7,7 +7,9 @@ public sealed class ScheduleViewModel : ObservableObject
 {
     public ScheduleEntry Model { get; }
 
-    /// <summary>Raised when the user toggles Enabled, so the owner can persist.</summary>
+    /// <summary>
+    /// Raised when the user toggles Enabled, so the owner can re-arm the entry and persist.
+    /// </summary>
     public event Action? Changed;
 
     public ScheduleViewModel(ScheduleEntry model) => Model = model;

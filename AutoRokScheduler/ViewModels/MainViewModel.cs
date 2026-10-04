@@ -78,7 +78,7 @@ public sealed class MainViewModel : ObservableObject
     private ProfileViewModel BuildProfileVm(Profile p)
     {
         var vm = new ProfileViewModel(p);
-        foreach (var s in vm.Schedules) s.Changed += Save;
+        foreach (var s in vm.Schedules) Attach(s);
         return vm;
     }
 
@@ -117,33 +117,69 @@ public sealed class MainViewModel : ObservableObject
 
     // --------------------------------------------------------- schedule CRUD
 
+    /// <summary>Wire a schedule row's Enabled switch to the view model.</summary>
+    private void Attach(ScheduleViewModel svm) => svm.Changed += () => OnScheduleEnabledChanged(svm);
+
     public void AddSchedule(ProfileViewModel pvm, ScheduleEntry entry)
     {
+        // Arm before it is visible to the scheduler, so adding an entry whose time has
+        // already gone by today does not immediately start or stop the bot.
+        ScheduleEvaluator.ArmForNextOccurrence(entry, DateTime.Now);
+
         pvm.Model.Schedules.Add(entry);
         var svm = new ScheduleViewModel(entry);
-        svm.Changed += Save;
+        Attach(svm);
         pvm.Schedules.Add(svm);
         Save();
-        LogInfo($"{pvm.Name}: added {entry.Action} at {entry.TimeOfDay:HH:mm} ({entry.DaysSummary()}).", LogLevel.Info);
+        LogInfo($"{pvm.Name}: added {entry.Action} at {entry.TimeOfDay:HH:mm} ({entry.DaysSummary()}).{NextRunSuffix(entry)}", LogLevel.Info);
     }
 
     public void CommitScheduleEdit(ScheduleViewModel svm)
     {
-        // A just-edited entry is a fresh intention, so clear its "fired today" marker.
-        // Otherwise the once-per-day guard blocks an entry that already fired earlier
-        // today (e.g. re-pointing a slot that ran this morning to a new Start/Stop that
-        // should run now). With catch-up on, an overdue edit then fires on the next tick.
-        svm.Model.LastFired = default;
+        // Editing a schedule is NOT a request to run now — only the Start/Stop buttons and a
+        // genuine slot are. So the entry is armed for its next occurrence: a time still ahead
+        // today stays open, a time already past today is marked accounted for. This used to
+        // clear LastFired outright, which made every edit to an earlier time look like an
+        // unfired slot and fire it on the very next poll, seconds after saving the dialog.
+        ScheduleEvaluator.ArmForNextOccurrence(svm.Model, DateTime.Now);
+        Unqueue(svm);   // a slot queued under the old settings is a stale intention
         svm.Refresh();
         Save();
-        LogInfo($"{svm.Model.Action} at {svm.Model.TimeOfDay:HH:mm} updated ({svm.Model.DaysSummary()}).", LogLevel.Info);
+        LogInfo($"{svm.Model.Action} at {svm.Model.TimeOfDay:HH:mm} updated ({svm.Model.DaysSummary()}).{NextRunSuffix(svm.Model)}", LogLevel.Info);
     }
 
     public void RemoveSchedule(ProfileViewModel pvm, ScheduleViewModel svm)
     {
         pvm.Model.Schedules.Remove(svm.Model);
         pvm.Schedules.Remove(svm);
+        Unqueue(svm);   // a deleted entry must not still fire from the queue
         Save();
+        LogInfo($"{pvm.Name}: removed {svm.Model.Action} at {svm.Model.TimeOfDay:HH:mm}.", LogLevel.Info);
+    }
+
+    /// <summary>
+    /// The Enabled switch was flipped. Switching an entry on arms it for its next occurrence
+    /// (so enabling a slot whose time has passed does not run it on the spot); switching one
+    /// off drops anything it has already queued.
+    /// </summary>
+    private void OnScheduleEnabledChanged(ScheduleViewModel svm)
+    {
+        if (svm.Enabled) ScheduleEvaluator.ArmForNextOccurrence(svm.Model, DateTime.Now);
+        else Unqueue(svm);
+
+        Save();
+        LogInfo($"{svm.Model.Action} at {svm.Model.TimeOfDay:HH:mm} {(svm.Enabled ? "enabled" : "disabled")}.{NextRunSuffix(svm.Model)}", LogLevel.Info);
+    }
+
+    /// <summary>Forget a queued run for an entry the user has just changed or removed.</summary>
+    private void Unqueue(ScheduleViewModel svm) => _pending.RemoveAll(p => p.Schedule == svm);
+
+    /// <summary>Tells the user when the entry will actually run, so an edit is never a surprise.</summary>
+    private static string NextRunSuffix(ScheduleEntry entry)
+    {
+        if (ScheduleEvaluator.NextOccurrence(entry, DateTime.Now) is not { } next) return "";
+        var when = next.Date == DateTime.Today ? $"today {next:HH:mm}" : $"{next:ddd d MMM} {next:HH:mm}";
+        return $" Next run: {when}.";
     }
 
     // -------------------------------------------------------------- actions

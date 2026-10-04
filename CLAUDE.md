@@ -79,9 +79,21 @@ the app was merely too busy to notice. Semantics:
 | App awake, runner busy | Always runs, queued then drained. Not configurable. |
 | App was closed during the slot | Governed by `AppSettings.CatchUpMissed` (**default off**) |
 | Machine slept through the slot | Treated as closed — a large tick gap resets `awakeSince` |
+| User just added/edited/enabled the entry | Never runs on save — armed for the **next** occurrence |
 
 `LastFired` is stamped at **drain**, not arm, so a slot still queued when the app closes isn't
 falsely recorded as fired. Several slots stacked on one account collapse to the latest.
+
+**Editing a schedule must never trigger a run.** Only the Start/Stop buttons and a genuine slot
+may drive the browser. Because `IsDue` has no expiry window, any entry whose time has already
+passed today looks due the moment its once-per-day guard is clear — so
+`CommitScheduleEdit`/`AddSchedule`/the Enabled switch call
+`ScheduleEvaluator.ArmForNextOccurrence`, which stamps `LastFired` with *today* when the time has
+gone by (closing today's slot without running it) and leaves it clear when the time is still
+ahead. Clearing `LastFired` on edit — what the code used to do — fires the entry on the very next
+poll, seconds after the dialog closes. The same handlers also `Unqueue` the entry, since a slot
+armed under the old settings is a stale intention; `RemoveSchedule` does too, or a deleted entry
+still fires from `_pending`.
 
 **The browser must never outlive the app.** The browser is a *grandchild* (app → msedgedriver
 → msedge), so nothing ties its lifetime to ours. If the app dies without `SeleniumBot.Dispose`

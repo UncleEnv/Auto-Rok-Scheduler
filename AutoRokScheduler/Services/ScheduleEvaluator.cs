@@ -34,4 +34,38 @@ public static class ScheduleEvaluator
         // app was merely too busy to notice. catchUp only rescues slots missed while closed.
         return catchUp || scheduled >= awakeSince;
     }
+
+    /// <summary>
+    /// Arm an entry the user just added, edited or re-enabled so it fires on its NEXT
+    /// occurrence and never on save. Editing a schedule is not a request to run now — only the
+    /// Start/Stop buttons and a genuine slot are — so a time that has already passed today is
+    /// stamped as accounted for, which is exactly what the once-per-day guard in
+    /// <see cref="IsDue"/> tests. A time still ahead today is left open so it fires today.
+    /// </summary>
+    public static void ArmForNextOccurrence(ScheduleEntry e, DateTime now)
+    {
+        var scheduled = now.Date + e.TimeOfDay.ToTimeSpan();
+        e.LastFired = now < scheduled ? default : now;
+    }
+
+    /// <summary>
+    /// When this entry will next run, or null if it is disabled. Mirrors <see cref="IsDue"/>'s
+    /// rules (day filter, once per day, time of day) so the app can tell the user what an edit
+    /// actually did. Looks a week ahead, which always covers a weekday filter.
+    /// </summary>
+    public static DateTime? NextOccurrence(ScheduleEntry e, DateTime now)
+    {
+        if (!e.Enabled) return null;
+
+        for (var i = 0; i < 8; i++)
+        {
+            var day = now.Date.AddDays(i);
+            if (e.Days is { Length: > 0 } && !e.Days.Contains(day.DayOfWeek)) continue;
+            if (e.LastFired.Date == day.Date) continue;   // that day's slot is already accounted for
+
+            var at = day + e.TimeOfDay.ToTimeSpan();
+            if (at > now) return at;
+        }
+        return null;
+    }
 }
