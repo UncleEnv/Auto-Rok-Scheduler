@@ -30,12 +30,6 @@ public sealed class Profile
     public string EncryptedPassword { get; set; } = "";
 
     /// <summary>
-    /// The "device name" the old auto-rok.com asked for after sign-in. Neither current
-    /// service asks (<see cref="SiteConfig.PromptsForDeviceName"/>); kept for one that might.
-    /// </summary>
-    public string DeviceName { get; set; } = "";
-
-    /// <summary>
     /// Which language to put the site into for this account, as the code the site shows
     /// ("EN", "VI", ...). Blank leaves whatever the site chooses. Only services whose
     /// <see cref="SiteConfig.Languages"/> is non-empty offer a choice — auto-rok.pro needs no

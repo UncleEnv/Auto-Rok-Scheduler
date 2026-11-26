@@ -32,7 +32,6 @@ public partial class ProfileEditWindow : Window
 
         NameBox.Text = model.Name;
         LoginBox.Text = model.Login;
-        DeviceBox.Text = model.DeviceName;
         ProfileKeyBox.Text = model.BrowserProfileKey;
         BrowserCombo.SelectedIndex = model.Browser == BrowserKind.Chrome ? 1 : 0;
         ServiceCombo.SelectedIndex = Array.IndexOf(BotServices.All, model.Service) is var i && i >= 0 ? i : 0;
@@ -76,14 +75,11 @@ public partial class ProfileEditWindow : Window
     /// </summary>
     private void UpdateServiceHints()
     {
-        if (ServiceHint is null || DeviceHint is null || LanguagePanel is null || DevicePanel is null)
+        if (ServiceHint is null || LanguagePanel is null)
             return;   // still being parsed
 
         var service = SelectedService;
-        var site = _siteFor(service);
         FillLanguages(service);
-
-        DevicePanel.Visibility = site.PromptsForDeviceName ? Visibility.Visible : Visibility.Collapsed;
 
         ServiceHint.Text = service == BotServiceKind.RokBots
             ? "Signs in at rokbots.org and presses Start/Stop there."
@@ -91,10 +87,6 @@ public partial class ProfileEditWindow : Window
 
         if (!_isNew && service != _originalService)
             ServiceHint.Text += " Changing the service gives this account a separate browser session, so it will sign in again on its next run.";
-
-        DeviceHint.Text = service == BotServiceKind.RokBots
-            ? "Only used if the site asks for a device name — leave blank if it doesn't."
-            : "The name the site asks for on first sign-in (e.g. Uncle).";
     }
 
     /// <summary>
@@ -141,9 +133,6 @@ public partial class ProfileEditWindow : Window
         _model.Language = LanguagePanel.Visibility == Visibility.Visible
             ? LanguageCombo.SelectedItem as string ?? ""
             : "";
-        // Likewise: a device name left over from auto-rok.com would otherwise linger in the
-        // account header for a service that never asks for one.
-        _model.DeviceName = DevicePanel.Visibility == Visibility.Visible ? DeviceBox.Text.Trim() : "";
         _model.BrowserProfileKey = ProfileKeyBox.Text.Trim();
         _model.Browser = (BrowserCombo.SelectedItem as ComboBoxItem)?.Content?.ToString() == "Chrome"
             ? BrowserKind.Chrome : BrowserKind.Edge;

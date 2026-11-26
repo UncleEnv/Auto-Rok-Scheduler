@@ -24,7 +24,6 @@ public sealed class ProfileViewModel : ObservableObject
 
     public string Name => Model.Name;
     public string Login => Model.Login;
-    public string DeviceName => Model.DeviceName;
     /// <summary>Service name, with the site language when the account pins one ("ROKBOT (EN)").</summary>
     public string ServiceText => string.IsNullOrWhiteSpace(Model.Language)
         ? Model.Service.DisplayName()
@@ -33,9 +32,8 @@ public sealed class ProfileViewModel : ObservableObject
     public string ProfileKeyText => Model.EffectiveProfileKey;
 
     /// <summary>
-    /// The header's second line: login, device name where the service uses one, and the
-    /// browser. Built here rather than as several bound TextBlocks so an empty part leaves
-    /// no stray "·" behind it.
+    /// The header's second line: login and browser. Built here rather than as several
+    /// bound TextBlocks so an empty part leaves no stray "·" behind it.
     /// </summary>
     public string DetailLine
     {
@@ -43,7 +41,6 @@ public sealed class ProfileViewModel : ObservableObject
         {
             var parts = new List<string>();
             if (!string.IsNullOrWhiteSpace(Model.Login)) parts.Add(Model.Login);
-            if (!string.IsNullOrWhiteSpace(Model.DeviceName)) parts.Add(Model.DeviceName);
             parts.Add(Model.Browser.ToString());
             return string.Join("  ·  ", parts);
         }
@@ -101,7 +98,6 @@ public sealed class ProfileViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(Login));
-        OnPropertyChanged(nameof(DeviceName));
         OnPropertyChanged(nameof(ServiceText));
         OnPropertyChanged(nameof(DetailLine));
         OnPropertyChanged(nameof(BrowserText));

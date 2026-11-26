@@ -49,14 +49,6 @@
                 <TextBlock x:Name="PassHint" Text="Leave blank to keep the current password." Foreground="{StaticResource IdleBrush}"
                            FontSize="11" Margin="2,4,0,0" Visibility="Collapsed"/>
 
-                <!-- Hidden for a service that never asks for one. -->
-                <StackPanel x:Name="DevicePanel">
-                    <TextBlock Text="DEVICE NAME" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
-                    <TextBox x:Name="DeviceBox"/>
-                    <TextBlock x:Name="DeviceHint" TextWrapping="Wrap" Foreground="{StaticResource IdleBrush}"
-                               FontSize="11" Margin="2,4,0,0"/>
-                </StackPanel>
-
                 <TextBlock Text="BROWSER" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
                 <ComboBox x:Name="BrowserCombo">
                     <ComboBoxItem Content="Edge"/>

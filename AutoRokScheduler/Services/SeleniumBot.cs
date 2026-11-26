@@ -15,9 +15,8 @@ namespace AutoRokScheduler.Services;
 /// Start or Stop on its control page. Which service — and with it every URL,
 /// selector and label used here — comes from the <see cref="SiteConfig"/> handed
 /// in, picked from the account's <see cref="Profile.Service"/>; nothing below is
-/// tied to one site. Robust to the site's "sometimes it asks for a device name /
-/// login / shows maintenance" behaviour via a state loop that reacts to whatever
-/// is actually on screen.
+/// tied to one site. Robust to a session that is sometimes still signed in and
+/// sometimes not, via a state loop that reacts to whatever is actually on screen.
 ///
 /// One instance == one browser session. Not thread-safe; the caller
 /// (<see cref="BotRunner"/>) serialises actions.
@@ -61,8 +60,7 @@ public sealed class SeleniumBot : IDisposable
         Navigate(_site.AppControlUrl);
         WaitForAppReady();
 
-        // React to login / device-name / maintenance / info popups until the
-        // Start & Stop controls are on screen.
+        // Sign in / set the language as needed until the Start & Stop controls are on screen.
         ReachControls(profile, ct);
 
         _log($"{_site.ControlPageLabel} ready.");
@@ -87,7 +85,7 @@ public sealed class SeleniumBot : IDisposable
         Navigate(_site.AppControlUrl);
         WaitForAppReady();
 
-        // Log in / enter device name / clear popups until the Start & Stop controls show.
+        // Sign in / set the language as needed until the Start & Stop controls show.
         ReachControls(profile, ct);
 
         var status = ReadStatus();
@@ -220,43 +218,24 @@ public sealed class SeleniumBot : IDisposable
     private void ReachControls(Profile profile, CancellationToken ct)
     {
         var deadline = DateTime.UtcNow.AddSeconds(_settings.ActionTimeoutSeconds);
-        int loginAttempts = 0, deviceAttempts = 0;
+        var loginAttempts = 0;
         bool triggerClicked = false, languageTried = false;
 
         while (true)
         {
             ct.ThrowIfCancellationRequested();
 
-            if (MaintenanceShowing())
-            {
-                ClearMaintenance(ct);
-                deadline = DateTime.UtcNow.AddSeconds(_settings.ActionTimeoutSeconds); // fresh budget
-                triggerClicked = false;
-                languageTried = false;
-                continue;
-            }
-
             if (StartOrStopPresent())
                 return;
 
-            // Language before anything is read or typed: everything this loop recognises is
-            // English (Start/Stop, the device-name prompt, maintenance), so a site left in
-            // another language looks like a page the bot has never seen. Tried once per page
-            // load — a reload or a sign-in brings the header back and may reset the choice.
+            // Language before anything is read or typed: what this loop recognises on ROKBOT
+            // (Start/Stop labels) is English, so a site left in another language looks like a
+            // page the bot has never seen. Tried once per page load — a reload or a sign-in
+            // brings the header back and may reset the choice.
             if (!languageTried)
             {
                 languageTried = true;
                 if (ApplyLanguage(profile)) continue;   // the switch re-renders; look again
-            }
-
-            // Device-name prompt (SweetAlert2 input).
-            if (DisplayedCss(_site.SwalInputCss) != null)
-            {
-                if (++deviceAttempts > 2)
-                    throw new InvalidOperationException(
-                        $"Device name '{profile.DeviceName}' was not accepted after {deviceAttempts - 1} attempts.");
-                HandleDeviceNamePrompt(profile);
-                continue;
             }
 
             // Sign-in form visible → fill it.
@@ -283,13 +262,6 @@ public sealed class SeleniumBot : IDisposable
                     Sleep(600);
                     continue;
                 }
-            }
-
-            // A non-input informational popup is blocking → dismiss it.
-            if (DisplayedCss(_site.SwalPopupCss) != null)
-            {
-                DismissInfoSwal();
-                continue;
             }
 
             if (DateTime.UtcNow > deadline)
@@ -389,19 +361,6 @@ public sealed class SeleniumBot : IDisposable
                 ThrowIfSignInRefused();
             }
         }
-        var popup = DisplayedCss(_site.SwalPopupCss);
-        if (popup != null)
-        {
-            var t = SafeText(popup).ToLowerInvariant();
-            if (t.Contains("wrong") || t.Contains("invalid") || t.Contains("not found") ||
-                t.Contains("no user") || t.Contains("disabled") || t.Contains("credential"))
-            {
-                throw new InvalidOperationException("Sign-in failed: " + SafeText(popup).Trim());
-            }
-            // Otherwise it may be the device-name prompt or an info popup — dismiss non-inputs.
-            if (DisplayedCss(_site.SwalInputCss) == null)
-                DismissInfoSwal();
-        }
     }
 
     /// <summary>
@@ -415,73 +374,6 @@ public sealed class SeleniumBot : IDisposable
             throw new InvalidOperationException("Sign-in failed: " + error);
     }
 
-    // ---------------------------------------------------------- device name
-
-    private void HandleDeviceNamePrompt(Profile profile)
-    {
-        var input = DisplayedCss(_site.SwalInputCss);
-        if (input == null) return;
-
-        if (string.IsNullOrWhiteSpace(profile.DeviceName))
-            throw new InvalidOperationException("The site asked for a device name but this profile has none set.");
-
-        _log($"Entering device name '{profile.DeviceName}'...");
-        input.Clear();
-        input.SendKeys(profile.DeviceName);
-
-        var confirm = ClickableCss(_site.SwalConfirmCss);
-        if (confirm != null) ClickSafely(confirm); else input.SendKeys(Keys.Enter);
-
-        // Wait for the prompt to close (success) or reveal an "incorrect" message.
-        var end = DateTime.UtcNow.AddSeconds(_site.ShortWaitSeconds + 2);
-        while (DateTime.UtcNow < end)
-        {
-            var stillInput = DisplayedCss(_site.SwalInputCss);
-            var validation = DisplayedCss(_site.SwalValidationCss);
-            var popup = DisplayedCss(_site.SwalPopupCss);
-            var combined = (SafeText(validation) + " " + SafeText(popup)).ToLowerInvariant();
-
-            if (stillInput == null && (popup == null || !combined.Contains(_site.DeviceNameKeyword)))
-                return; // prompt closed → accepted
-
-            if (combined.Contains(_site.DeviceNameIncorrectKeyword))
-                throw new InvalidOperationException(
-                    $"Device name '{profile.DeviceName}' was rejected by the site (incorrect).");
-
-            Sleep(400);
-        }
-        // Still showing without an explicit error — let the outer loop retry once more.
-    }
-
-    // --------------------------------------------------------- maintenance
-
-    private bool MaintenanceShowing()
-    {
-        // Blank = the service has no maintenance screen. Must short-circuit: every page
-        // "contains" the empty string, which would read as maintenance on every pass.
-        var key = (_site.MaintenanceKeyword ?? "").Trim().ToLowerInvariant();
-        if (key.Length == 0) return false;
-
-        var popup = DisplayedCss(_site.SwalPopupCss);
-        if (popup != null && SafeText(popup).ToLowerInvariant().Contains(key)) return true;
-        return BodyTextLower().Contains(key);
-    }
-
-    private void ClearMaintenance(CancellationToken ct)
-    {
-        var deadline = DateTime.UtcNow.AddMinutes(_site.MaintenanceMaxMinutes);
-        while (MaintenanceShowing())
-        {
-            ct.ThrowIfCancellationRequested();
-            if (DateTime.UtcNow > deadline)
-                throw new TimeoutException($"Still under maintenance after {_site.MaintenanceMaxMinutes} min.");
-            _log("Under maintenance — refreshing in 15s...");
-            DismissInfoSwal();
-            Sleep(15000, ct);
-            _driver!.Navigate().Refresh();
-            WaitForAppReady();
-        }
-    }
 
     // ------------------------------------------------------------- actions
 
@@ -768,12 +660,6 @@ public sealed class SeleniumBot : IDisposable
         catch (WebDriverTimeoutException) { /* proceed; later waits will surface real problems */ }
     }
 
-    private void DismissInfoSwal()
-    {
-        var confirm = ClickableCss(_site.SwalConfirmCss);
-        if (confirm != null) { ClickSafely(confirm); Sleep(400); }
-    }
-
     private static bool Mentions(string text, string? word) =>
         !string.IsNullOrEmpty(word) && text.Contains(word, StringComparison.OrdinalIgnoreCase);
 
@@ -781,8 +667,6 @@ public sealed class SeleniumBot : IDisposable
     // so the answer is simply "not here" (an empty selector would make Selenium throw).
     private IWebElement? DisplayedCss(string? css) =>
         string.IsNullOrWhiteSpace(css) ? null : FirstDisplayed(By.CssSelector(css));
-    private IWebElement? ClickableCss(string? css) =>
-        string.IsNullOrWhiteSpace(css) ? null : FirstClickable(By.CssSelector(css));
     private IWebElement? ClickableXPath(string? xpath) =>
         string.IsNullOrWhiteSpace(xpath) ? null : FirstClickable(By.XPath(xpath));
 
@@ -827,7 +711,6 @@ public sealed class SeleniumBot : IDisposable
     /// <summary>Visible text of the scope — one account's row, or the whole page.</summary>
     private string ScopeText(ISearchContext scope) => scope is IWebElement row ? SafeText(row) : BodyText();
 
-    private string BodyTextLower() => BodyText().ToLowerInvariant();
     private string BodyText()
     {
         try { return _driver!.FindElement(By.TagName("body")).Text; }
@@ -835,10 +718,6 @@ public sealed class SeleniumBot : IDisposable
     }
 
     private void Sleep(int ms) => Thread.Sleep(ms);
-    private void Sleep(int ms, CancellationToken ct)
-    {
-        if (ct.WaitHandle.WaitOne(ms)) ct.ThrowIfCancellationRequested();
-    }
 
     // ------------------------------------------------------------- cleanup
 

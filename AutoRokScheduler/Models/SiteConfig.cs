@@ -10,8 +10,11 @@ namespace AutoRokScheduler.Models;
 /// rokbots.org.
 ///
 /// A blank selector means "this service has no such thing" and the step that uses it
-/// is skipped — auto-rok.pro has no SweetAlert2, no device-name prompt, no sign-in
-/// modal to open and no maintenance screen.
+/// is skipped — e.g. auto-rok.pro has no sign-in modal to open and no status words.
+///
+/// (The old auto-rok.com's SweetAlert2 pop-ups, device-name prompt and maintenance
+/// screen were removed with that site. A config.json written before still carries those
+/// keys; System.Text.Json ignores them and the next save drops them.)
 /// </summary>
 public sealed class SiteConfig
 {
@@ -64,18 +67,6 @@ public sealed class SiteConfig
     /// </summary>
     public string SignInErrorCss { get; set; } = "form [role='alert']";
 
-    // ---- SweetAlert2 (device-name prompt, maintenance & other alerts) ----
-    // Used by the old auto-rok.com. Blank on both current services, which skips those branches.
-    public string SwalPopupCss { get; set; } = "";
-    public string SwalInputCss { get; set; } = "";
-    public string SwalConfirmCss { get; set; } = "";
-    public string SwalTitleCss { get; set; } = "";
-    public string SwalValidationCss { get; set; } = "";
-    /// <summary>Keyword in the swal title/text that identifies the device-name prompt.</summary>
-    public string DeviceNameKeyword { get; set; } = "device name";
-    /// <summary>Keyword that identifies the "device name is incorrect" validation.</summary>
-    public string DeviceNameIncorrectKeyword { get; set; } = "incorrect";
-
     // ---- Game-account list ----
     /// <summary>
     /// XPath for every game-account row on the control page, for a service that lists what
@@ -94,12 +85,6 @@ public sealed class SiteConfig
     public string AccountRowsXPath { get; set; } =
         "//*[@data-testid='tab-header'][.//*[@role='switch']]" +
         " | //li[@data-tab][a[@data-part='card-link']][.//*[@role='switch']]";
-
-    /// <summary>
-    /// Whether the service ever asks for a device name. False hides the field in the account
-    /// editor, so it isn't offered for a site that has no such prompt.
-    /// </summary>
-    public bool PromptsForDeviceName { get; set; } = false;
 
     // ---- Start/Stop ----
     // Written relative (".//") for a service with rows, so the same selector works both
@@ -141,16 +126,6 @@ public sealed class SiteConfig
     /// Blank = the service raises none worth reading.
     /// </summary>
     public string NoticeCss { get; set; } = "[data-sonner-toast]";
-
-    // ---- Maintenance ----
-    /// <summary>
-    /// Text that identifies a maintenance screen, matched against the whole page. Blank =
-    /// the service has none — auto-rok.pro doesn't, and its pages show the game's own log,
-    /// which could mention maintenance at any time and must not stall a run for 15 minutes.
-    /// </summary>
-    public string MaintenanceKeyword { get; set; } = "";
-    /// <summary>How long to keep refreshing through a maintenance screen before giving up.</summary>
-    public int MaintenanceMaxMinutes { get; set; } = 15;
 
     // ---- Waits ----
     public int RenderWaitSeconds { get; set; } = 25;   // SPA render / element appearance
@@ -238,14 +213,6 @@ public sealed class SiteConfig
 
         // Not yet looked at on this site.
         NoticeCss = "",
-
-        // Kept from the days these were the shared defaults: the page-wide check is
-        // unverified here, but it is what every ROKBOT run so far has used.
-        MaintenanceKeyword = "maintenance",
-
-        // No SweetAlert2 here, and no device-name prompt. The swal selectors are inherited
-        // blank, so the state loop skips those branches.
-        PromptsForDeviceName = false,
     };
 
     // Pieces of the ROKBOT row XPaths, kept apart so the two only differ by the text test.

@@ -1,6 +1,6 @@
 # RoK Bot Portal (web)
 
-The desktop scheduler as a multi-user website: **https://botportal.digitalarch.nl** (the first name, auto-rok.digitalarch.nl, redirects to it).
+The desktop scheduler as a multi-user website: **https://botportal.digitalarch.nl**.
 Members sign in, add their bot logins (auto-rok.pro or ROKBOT), make their own schedules or
 follow a kingdom preset, and press Start / Stop / Check. Administrators also see every bot
 ("All bots"), assist members, manage presets, and create/delete member and admin accounts.
@@ -51,7 +51,7 @@ Browser ──HTTPS──> Apache + PHP 8.4 (RokBotWeb/public)  ──>  MariaDB
 | Config + secrets | `C:\www\auto-rok\config\config.json` (ACL: SYSTEM, Administrators, svc-rokbot read) |
 | Sessions / PHP log | `C:\www\auto-rok\var\` |
 | Vhost | `Apache24\conf\extra\digitalarch-projects\botportal.conf` (from `deploy\botportal.conf`) |
-| Certificates | `C:\Certbot\live\botportal.digitalarch.nl\`, plus `auto-rok.digitalarch.nl\` for the old-name redirect (both renewed by the existing certbot task) |
+| Certificate | `C:\Certbot\live\botportal.digitalarch.nl\` (renewed by the existing certbot task) |
 | Worker | `C:\Program Files\RokBot\RokBotWorker.exe`, service **RokBotWorker** (nssm) |
 | Worker data | `C:\ProgramData\RokBot\` (browser profiles, logs, msedgedriver cache) |
 

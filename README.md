@@ -34,10 +34,8 @@ Built with **C# / .NET 10 / WPF** and **Selenium** driving **Microsoft Edge**.
 - **Per-account status dot** — STARTED (green), STOPPED (red), working/checking
   (grey), or UNKNOWN (a "?").
 - **Handles the site's quirks automatically** — it reacts to whatever is on screen:
-  - signs in if logged out,
-  - answers the **device name** prompt when asked (and skips it when the session is cached),
-  - detects the **maintenance** page and refreshes until it clears,
-  - dismisses informational pop-ups.
+  - signs in if logged out (and skips it when the session is cached),
+  - reports the site's own reason when a sign-in or an action is refused.
 - **Runs hidden** — the browser and its driver run headless by default; nothing
   appears on screen. (You can turn headless off in Settings to watch it, e.g. for
   debugging.)
@@ -207,7 +205,6 @@ Key fields (a blank value means "this site has no such thing" and skips that ste
 | `StartButtonXPath` / `StopButtonXPath` | The control that starts / stops — on auto-rok.pro, the Auto switch when off / on |
 | `RunningText` / `StoppedText` | Status words (blank: read the state from the control) |
 | `NoticeCss` | Toast messages, logged and quoted when an action is refused |
-| `Swal*`, `DeviceName*`, `MaintenanceKeyword` | Pop-ups, device-name prompt and maintenance screen of the old auto-rok.com (blank now) |
 
 `SiteConfig` is also persisted into `config.json`, so once the app has run you can tweak
 selectors there too. The stored copy is replaced whenever the app ships a newer revision.

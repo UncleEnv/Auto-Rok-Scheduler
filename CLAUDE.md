@@ -63,9 +63,10 @@ Views (XAML + code-behind)  ->  MainViewModel  ->  BotRunner  ->  SeleniumBot  -
   queue, logging, and persistence. MVVM-lite (`ObservableObject`, no framework).
 - **`Services/BotRunner.cs`** is a thin async wrapper that moves work to a background thread.
 - **`Services/SeleniumBot.cs`** (the largest file) does all browser work and is *reactive*, not a
-  fixed script: `ReachControls` inspects whatever is on screen each pass and handles sign-in, the
-  device-name prompt, SweetAlert2 pop-ups and the maintenance page in whatever order they appear.
-  This matters because the site sometimes skips login/device-name entirely when the session is cached.
+  fixed script: `ReachControls` inspects whatever is on screen each pass and signs in, opens a
+  sign-in form or sets the language only when the page needs it. This matters because a cached
+  session skips the login entirely. (The old auto-rok.com's device-name prompt, SweetAlert2
+  pop-ups and maintenance page were removed with that site, Nov 2026.)
 
 ### Invariants that are easy to break
 
@@ -157,12 +158,11 @@ install **only** if you bump `SiteConfig.AutoRokRevision` / `RokBotsRevision`;
 that predates them counts as stale). Forget the bump and the fix silently never ships. All
 URLs/selectors live there; no markup is hard-coded in `SeleniumBot`.
 
-**A blank selector means "this site has no such thing".** auto-rok.pro has no SweetAlert2,
-no sign-in modal to open, no maintenance screen and no status words, so those `SiteConfig`
-fields are empty and `SeleniumBot` skips the step (`DisplayedCss` / `ClickableCss` /
+**A blank selector means "this site has no such thing".** auto-rok.pro has no sign-in modal to
+open and no status words; ROKBOT has no sign-in error element or toasts we read. Those
+`SiteConfig` fields are empty and `SeleniumBot` skips the step (`DisplayedCss` /
 `ClickableXPath`). Never pass one to `By.CssSelector` / `By.XPath` directly — an empty selector
-throws — and `MaintenanceKeyword` must short-circuit, because every page "contains" `""` and
-would read as maintenance on every pass.
+throws — and never `Contains("")` a blank status word, because every page "contains" `""`.
 
 **One `SiteConfig` per botting service, chosen per account.** `Profile.Service`
 (`BotServiceKind`) picks which one a run uses, via `AppState.SiteFor(profile)` → `BotRunner` →
@@ -175,8 +175,7 @@ config describes, including the page's name (`ControlPageLabel`, log text only).
 - The property initialisers in `SiteConfig` *are* the auto-rok.pro defaults, and `ForRokBots()`
   overrides what differs. A property added later needs a line in `ForRokBots()` too, or ROKBOT
   silently inherits auto-rok's markup — and **changing an initialiser changes ROKBOT too**
-  unless it overrides it (that is why `ForRokBots` pins `MaintenanceKeyword`, `NoticeCss`,
-  `SignInErrorCss`). Bump both revisions when an initialiser changes. A stored ROKBOT copy
+  unless it overrides it (that is why `ForRokBots` pins `NoticeCss` and `SignInErrorCss`). Bump both revisions when an initialiser changes. A stored ROKBOT copy
   that lacks a new property also deserialises it from the initialiser, so without the bump
   it picks up auto-rok's value.
 - The ROKBOT selectors are **unverified placeholders** — only the domain is known. They are
@@ -249,8 +248,9 @@ It replaced auto-rok.com, whose shared admin login + per-machine "device name" m
 - Clicking calls the API with the *desired* state and needs **no confirmation**; the switch
   flips within about a second. Live-verified Start and Stop, headless, Nov 2026.
 - The page text is the game's own activity log (any language), so `RunningText`/`StoppedText`
-  and `MaintenanceKeyword` are blank — a log line mentioning "maintenance" would otherwise
-  stall every run for 15 minutes.
+  are blank and nothing page-wide is ever matched against text. (This is also why the old
+  page-wide "maintenance" check had to go: a game log line mentioning maintenance would have
+  stalled every run for 15 minutes.)
 - **Turning on can be refused** without the switch moving: an expired or locked tab, a game
   account that needs logging in again, or (in one API mode) a cooldown right after turning off.
   The reason only appears as a toast (`[data-sonner-toast]`, `NoticeCss`) or the switch's
@@ -332,7 +332,7 @@ What remains of the row concept, and why:
 
 ## The web portal (RokBotWeb + RokBotWorker)
 
-A multi-user web version runs at **https://botportal.digitalarch.nl** (old name auto-rok.digitalarch.nl redirects) on the server
+A multi-user web version runs at **https://botportal.digitalarch.nl** on the server
 192.168.1.200 (Windows Server 2016, Apache 2.4 + PHP 8.4, MariaDB 10.11 on **3307**; MySQL 8
 owns 3306). `RokBotWeb/README.md` is the reference: architecture, permission rules,
 server layout and deploy steps. The invariants that tie it to this desktop code:

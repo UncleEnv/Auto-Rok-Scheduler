@@ -1,8 +1,7 @@
-# Runs ON THE SERVER. Installs the portal vhost (botportal.digitalarch.nl) without ever leaving
-# Apache in a broken state: every change is validated with `httpd -t` first and rolled back if
-# the test fails. Fresh install only — botportal.conf also serves the old auto-rok.digitalarch.nl
-# redirect, whose certificate must exist too (it does on the current server). The live server
-# was moved over with rename-host.ps1.
+# Runs ON THE SERVER. Installs or updates the portal vhost (botportal.digitalarch.nl) without
+# ever leaving Apache in a broken state: every change is validated with `httpd -t` first and
+# rolled back if the test fails. Gets the certificate first (via a port-80-only bootstrap
+# vhost) if it doesn't exist yet.
 $ErrorActionPreference = 'Continue'   # native tools write normal output to stderr
 $ap = 'C:\Program Files\Webserver\Apache24'
 $httpd = "$ap\bin\httpd.exe"
