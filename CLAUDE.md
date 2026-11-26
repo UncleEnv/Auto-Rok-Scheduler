@@ -5,8 +5,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 A Windows desktop app (C# / .NET 10 / WPF) that drives **Microsoft Edge via Selenium** to press
-Start / Stop on the App Control page of auto-rok.com, on a schedule. Multiple accounts, each with
-its own isolated browser session. Single-project solution; no test project.
+Start / Stop on a botting service's control page, on a schedule. Multiple accounts, each with
+its own isolated browser session, and each on the **botting service** it belongs to
+(`Profile.Service`: auto-rok.pro or rokbots.org). Single-project solution; no test project.
+Auto-RoK moved from auto-rok.com to **auto-rok.pro** in Nov 2026 and was rebuilt from scratch;
+the old domain is only a landing page now (see "What auto-rok.pro actually looks like").
 
 ## Commands
 
@@ -27,6 +30,13 @@ its own isolated browser session. Single-project solution; no test project.
 ```
 
 `Launch Auto-RoK Scheduler.cmd` in the repo root finds the built or published exe and runs it.
+It picks the **newest** candidate, not the first one: it used to prefer the publish folder,
+so a months-old `bin\Release\...\publish\` exe silently beat a fresh build. That is worse
+than it sounds — **an older build drops any `config.json` field it doesn't know about when
+it saves**, so new per-account settings vanish and look like a bug in the app. The running
+build is logged on startup (`Ready. v1.1.0 (built 15 Oct 13:55)`, see `AppVersion`) so a
+stale exe is visible in the activity log. After changing the model, publish before handing
+the app back.
 
 ### Testing
 
@@ -84,6 +94,19 @@ the app was merely too busy to notice. Semantics:
 `LastFired` is stamped at **drain**, not arm, so a slot still queued when the app closes isn't
 falsely recorded as fired. Several slots stacked on one account collapse to the latest.
 
+**A Start never runs on the stated minute; a Stop always does.** `ScheduleEvaluator.EnsureJitter`
+draws a random offset within ±`JitterWindowMinutes` (5) for each enabled **Start** entry, once per
+calendar day, at millisecond resolution, and `IsDue`/`NextOccurrence` compare against
+`EffectiveMoment` rather than `TimeOfDay`. The draw is persisted (`ScheduleEntry.JitterDate` /
+`JitterMs`) so a restart between the draw and the slot keeps the same planned moment instead of
+re-rolling — re-rolling every tick would bias the slot earlier, since the effective time becomes
+the minimum of many draws. Two clamps keep the randomness from changing any other semantics: the
+moment stays **inside its own calendar day** (or the `LastFired.Date` guard would let a slot fire
+twice or not at all), and it stays on the **same side of `now` as the stated time** (so a negative
+offset can't fire an upcoming slot the instant it is armed, and a positive one can't revive a slot
+already missed while the app was closed). Note the effective resolution is the poll interval:
+`PollSeconds` (default 30) quantises the actual launch to the next tick.
+
 **Editing a schedule must never trigger a run.** Only the Start/Stop buttons and a genuine slot
 may drive the browser. Because `IsDue` has no expiry window, any entry whose time has already
 passed today looks due the moment its once-per-day guard is clear — so
@@ -126,10 +149,47 @@ reclaimed, or a crash would lock the user out permanently.
 fails to start. Filtering a driver-launch `catch` on `WebDriverException` compiles, reads
 correctly, and never fires. Match on the message.
 
-**`SiteConfig` is persisted into config.json.** Changing a selector default in
-`Models/SiteConfig.cs` will **not** affect an existing install — the stored copy wins. Delete
-`config.json` to regenerate defaults. All URLs/selectors live there; no markup is hard-coded in
-`SeleniumBot`.
+**`SiteConfig` is persisted into config.json, and the stored copy wins** — unless its
+revision is behind. Changing a selector default in `Models/SiteConfig.cs` reaches an existing
+install **only** if you bump `SiteConfig.AutoRokRevision` / `RokBotsRevision`;
+`Storage.Migrate` then replaces the stored copy on load (the per-file stamps are
+`AppState.AutoRokSiteRevision` / `RokBotsSiteRevision`, deliberately 0 by default so a file
+that predates them counts as stale). Forget the bump and the fix silently never ships. All
+URLs/selectors live there; no markup is hard-coded in `SeleniumBot`.
+
+**A blank selector means "this site has no such thing".** auto-rok.pro has no SweetAlert2,
+no sign-in modal to open, no maintenance screen and no status words, so those `SiteConfig`
+fields are empty and `SeleniumBot` skips the step (`DisplayedCss` / `ClickableCss` /
+`ClickableXPath`). Never pass one to `By.CssSelector` / `By.XPath` directly — an empty selector
+throws — and `MaintenanceKeyword` must short-circuit, because every page "contains" `""` and
+would read as maintenance on every pass.
+
+**One `SiteConfig` per botting service, chosen per account.** `Profile.Service`
+(`BotServiceKind`) picks which one a run uses, via `AppState.SiteFor(profile)` → `BotRunner` →
+`SeleniumBot`. `SeleniumBot` itself stays service-agnostic: it reacts to whatever the handed-in
+config describes, including the page's name (`ControlPageLabel`, log text only). Three traps:
+
+- Auto-RoK's config is still persisted under the JSON name **`Site`** (via `[JsonPropertyName]`
+  on `AppState.AutoRokSite`) — the name it had when it was the only service. Renaming that key
+  would make every existing install silently fall back to code defaults.
+- The property initialisers in `SiteConfig` *are* the auto-rok.pro defaults, and `ForRokBots()`
+  overrides what differs. A property added later needs a line in `ForRokBots()` too, or ROKBOT
+  silently inherits auto-rok's markup — and **changing an initialiser changes ROKBOT too**
+  unless it overrides it (that is why `ForRokBots` pins `MaintenanceKeyword`, `NoticeCss`,
+  `SignInErrorCss`). Bump both revisions when an initialiser changes. A stored ROKBOT copy
+  that lacks a new property also deserialises it from the initialiser, so without the bump
+  it picks up auto-rok's value.
+- The ROKBOT selectors are **unverified placeholders** — only the domain is known. They are
+  deliberately generic (any email/password input, any button reading Start/Stop) and are meant
+  to be narrowed against the real page.
+
+**A blank browser-profile key derives differently per service.** `Profile.EffectiveProfileKey`
+returns the bare name for Auto-RoK (so sessions saved before services existed stay signed in)
+but folds the service in otherwise (`Uncle (ROKBOT)`). Two accounts of the same name on
+different services are unrelated logins and must not share a `--user-data-dir`. An **explicit**
+key is still honoured verbatim on both — that remains the way to share a session deliberately.
+Changing an account's service therefore changes its user-data-dir, which means a fresh sign-in;
+the account dialog says so.
 
 **`RenderOptions.ProcessRenderMode = SoftwareOnly`** in `App`'s constructor is load-bearing, not a
 performance tweak: some machines have a broken system `d3d9.dll` and the hardware path crashes WPF
@@ -167,6 +227,128 @@ appends full stack traces to `crash.log`.
 pushes with (`git credential fill`, never echo the token). In Windows PowerShell, send the JSON body
 as `[System.Text.Encoding]::UTF8.GetBytes($body)` — a string body is sent as ISO-8859-1 and GitHub
 rejects it with "Problems parsing JSON".
+
+### What auto-rok.pro actually looks like
+
+Confirmed against the live site and its JS bundle (signed in as a guest login, Nov 2026).
+It replaced auto-rok.com, whose shared admin login + per-machine "device name" model is gone:
+
+- React SPA (Radix UI, Sonner toasts). **No** SweetAlert2, no sign-in modal, no device-name
+  prompt, no maintenance screen (the bundle never mentions one).
+- Signed out, every URL redirects to `/login`: a **username** + password form. The input ids
+  are generated per render (`_r_0_user`), so they are matched by `autocomplete="username"` /
+  `"current-password"`. A refused sign-in shows `<p role="alert">Wrong username or password.</p>`
+  in the form (`SignInErrorCss`), and the run fails at once with that text.
+- A guest login holds one or more **game tabs**. `/tabs` lists them as cards; with exactly one
+  it redirects to `/tabs/<id>` (the tab page), which is what a single-tab login always sees.
+- The control is **one switch per tab**, not Start/Stop buttons:
+  `<button role="switch" aria-checked="false|true" aria-label="Auto of <name>">` — in the tab
+  page header (`data-testid="tab-header"`) or on each tab card (`li[data-tab]`). It is found by
+  **role**, and its state read from `aria-checked`, because the label is translated (8+
+  languages) — which is also why no language step is needed. Off offers Start, on offers Stop.
+- Clicking calls the API with the *desired* state and needs **no confirmation**; the switch
+  flips within about a second. Live-verified Start and Stop, headless, Nov 2026.
+- The page text is the game's own activity log (any language), so `RunningText`/`StoppedText`
+  and `MaintenanceKeyword` are blank — a log line mentioning "maintenance" would otherwise
+  stall every run for 15 minutes.
+- **Turning on can be refused** without the switch moving: an expired or locked tab, a game
+  account that needs logging in again, or (in one API mode) a cooldown right after turning off.
+  The reason only appears as a toast (`[data-sonner-toast]`, `NoticeCss`) or the switch's
+  `title`. `PerformAction` logs toasts as "Site says: …" and fails the run with that reason
+  when the state never moves. Not reproducible on the test login (no cooldown there).
+- `/tabs` for a **reseller/admin** login is a table of *every customer's* tab, also marked
+  `data-tab`. The row XPath only accepts a tab card with `a[data-part='card-link']` (the guest
+  card) or the tab header, so such a login can't mass-toggle its customers. The app is meant
+  for guest logins; a multi-tab guest login is supported by the code but was not available
+  to verify.
+
+### What rokbots.org actually looks like
+
+Confirmed against the live site (signed in, Oct 2026), because it is structurally unlike
+auto-rok and the difference drives the remaining work:
+
+- React + Tailwind SPA. **No** SweetAlert2, no Bootstrap modal, no device-name prompt.
+- Signed out, any page redirects to `/login?next=…`. The form is `#username` + `#password`
+  — a **username**, not an email — with a submit button disabled until both are filled.
+  Enter submits; `SignInSubmitXPath` is the fallback for when it doesn't.
+- Signed in, `/accounts` lists one row **per game account** (avatar, name, Status,
+  resources, days left) and each row has its **own** Start/Stop button. A row reads
+  `<name> | <region> | <in-game name> · #<kingdom> · <login provider>` — note `#2217` is the
+  kingdom, shared by every account playing there, not an account id.
+- **A row's Stop button does not stop anything.** It opens "Stop the bot for <name>? — The
+  bot will log out of the game" with `Cancel | Stop | Close`, and nothing happens until the
+  dialog's own Stop is pressed (`SeleniumBot.ConfirmIfAsked`, `SiteConfig.ConfirmDialogCss`).
+  Found the hard way: the click "succeeded", the status never changed, and the dialog was
+  thrown away when the browser closed — a scheduled Stop that silently leaves a bot running.
+  Start goes through without a confirmation, so the step has to be optional, and only a
+  button agreeing with the action may ever be pressed — Cancel and Close sit right next to
+  it and pressing one would look exactly like success.
+- `All / Running / Stopped / Error` **filter pills** sit above that list, so the words
+  RUNNING and STOPPED are *always* in the body text. `ReadStatus` therefore always falls
+  through to its "which button is actionable" branch here. That is correct for one game
+  account and **ambiguous for several** — see the TO-DO below.
+- Language is four header buttons (EN/VI/TR/PT); the active one carries `.bg-primary`.
+  `SeleniumBot.ApplyLanguage` sets it **before** anything is read or typed, because every
+  cue the state loop looks for is English.
+
+### A profile is a login, not a game account
+
+**The app deliberately does not know or check which game account it is driving.** It signs
+in with the profile's credentials and presses Start/Stop on whatever that login holds; which
+account is attached is managed by the user on the site. This app only does the timing.
+Multiple accounts means multiple **profiles**, each with its own login — your own, or a
+friend's — each with its own browser session.
+
+An earlier build matched a row by a name the user typed. That is gone: it put an identity
+check in the way of the one job (timed start/stop), and the obvious thing to type — the
+`#2217` tag in a row — is the **kingdom**, shared by every account playing there, so it
+silently matched the wrong row as soon as a second account appeared.
+
+What remains of the row concept, and why:
+
+- `SeleniumBot.Scopes()` returns one search context **per listed row** (or the document for
+  a service with no list). Rows still matter for **reading state**: the page carries
+  `All / Running / Stopped / Error` filter pills, so its text contains every status word at
+  once and only a row tells the truth. `ReadStatus` reports what the rows agree on, and
+  `Unknown` while they disagree — which is also what a half-finished action looks like, so
+  the caller's wait simply keeps watching.
+- `PerformAction` presses the action's control **wherever it is still offered**, capped at
+  `MaxPresses` and at **how many rows offered it when it first appeared**. Each press flips
+  that row to the other action, so its button stops matching and the next pass finds the next
+  row. One target takes one press; a login holding several accounts has them all started or
+  stopped, without anything having to know which is which. The second cap matters for a
+  press the site *refuses* (auto-rok.pro): its control stays on offer, and re-scanning
+  alone would press it again and again.
+- If the status still reads the **opposite** of the target after the wait, the run **fails**
+  ("Start did not take effect — the site still shows Stopped. The site says: …"). It used to
+  return that state, which the UI logged in green as "Start → Stopped".
+- The row is found as the *nearest ancestor of an account link that contains a control*, not
+  by class name — the page is Tailwind, so class names are styling noise. It resolves to the
+  `<tr>`.
+- Rows are re-resolved on every poll, never cached: a row re-renders when its state changes
+  and a held handle goes stale.
+- The list is rendered twice (table and card) for responsiveness, so only the **displayed**
+  match may be used — `SafeDisplayed` filtering is load-bearing, at any window size.
+
+## The web portal (RokBotWeb + RokBotWorker)
+
+A multi-user web version runs at **https://botportal.digitalarch.nl** (old name auto-rok.digitalarch.nl redirects) on the server
+192.168.1.200 (Windows Server 2016, Apache 2.4 + PHP 8.4, MariaDB 10.11 on **3307**; MySQL 8
+owns 3306). `RokBotWeb/README.md` is the reference: architecture, permission rules,
+server layout and deploy steps. The invariants that tie it to this desktop code:
+
+- `RokBotWorker` **links** (does not copy) `Models/*.cs`, `SeleniumBot.cs` and friends.
+  A change to `SeleniumBot` changes the portal too, so publish and redeploy the worker.
+  The two hooks it needs are optional and default to the desktop's behaviour:
+  `SeleniumBot`'s `passwordFor` argument (default DPAPI) and `AppPaths.RootOverride`
+  (default null).
+- Its scheduler keeps this app's semantics: no catch-up, editing never fires a slot
+  (guard = last change / attach time), Starts jittered and Stops exact.
+- The worker service runs as the local account `svc-rokbot`. **Not LocalSystem**: Edge
+  dies on launch there.
+- The server hosts other production sites. Apache changes go through `deploy/apache.ps1`,
+  which validates with `httpd -t` and rolls back. An `*:443` vhost pointing at a
+  certificate that doesn't exist stops Apache for **every** site.
 
 ## TO-DO
 

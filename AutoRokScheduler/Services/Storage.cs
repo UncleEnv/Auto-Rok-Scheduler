@@ -22,17 +22,53 @@ public static class Storage
         try
         {
             if (!File.Exists(AppPaths.ConfigFile))
-                return new AppState();
+                return Migrate(new AppState());
             var json = File.ReadAllText(AppPaths.ConfigFile);
             var state = JsonSerializer.Deserialize<AppState>(json, Options);
-            return state ?? new AppState();
+            return Migrate(state ?? new AppState());
         }
         catch
         {
             // Corrupt config: keep a backup and start fresh rather than crashing.
             TryBackupCorrupt();
-            return new AppState();
+            return Migrate(new AppState());
         }
+    }
+
+    /// <summary>
+    /// Brings a loaded config up to date. Nothing the user has chosen — accounts, schedules,
+    /// settings — is overwritten here; only these gaps are filled:
+    ///
+    /// • A site config that predates its service's current revision
+    ///   (<see cref="SiteConfig.AutoRokRevision"/>, <see cref="SiteConfig.RokBotsRevision"/>).
+    ///   Sites change under an install that already stored a copy — auto-rok moved to a new
+    ///   domain outright — and the stored copy would otherwise win forever.
+    /// • A blank language on an account whose service has a language switch. The automation
+    ///   reads English labels, so "unset" is the wrong default; the first offered language
+    ///   (EN) is the right one, and it then shows in the editor like any other choice.
+    /// </summary>
+    private static AppState Migrate(AppState state)
+    {
+        if (state.AutoRokSiteRevision < SiteConfig.AutoRokRevision)
+        {
+            state.AutoRokSite = SiteConfig.ForAutoRok();
+            state.AutoRokSiteRevision = SiteConfig.AutoRokRevision;
+        }
+
+        if (state.RokBotsSiteRevision < SiteConfig.RokBotsRevision)
+        {
+            state.RokBotsSite = SiteConfig.ForRokBots();
+            state.RokBotsSiteRevision = SiteConfig.RokBotsRevision;
+        }
+
+        foreach (var profile in state.Profiles)
+        {
+            if (!string.IsNullOrWhiteSpace(profile.Language)) continue;
+            var languages = state.SiteFor(profile).Languages;
+            if (languages is { Length: > 0 }) profile.Language = languages[0];
+        }
+
+        return state;
     }
 
     /// <summary>

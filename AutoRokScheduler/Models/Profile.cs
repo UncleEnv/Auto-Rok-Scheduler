@@ -15,14 +15,34 @@ public sealed class Profile
     /// <summary>Friendly display name shown in the sidebar (e.g. "Uncle").</summary>
     public string Name { get; set; } = "";
 
-    /// <summary>Account email used to sign in.</summary>
+    /// <summary>
+    /// Which botting service this account is on. Per account, not global: the same person
+    /// may run some accounts on auto-rok.pro and others on rokbots.org. Defaults to
+    /// <see cref="BotServiceKind.AutoRok"/>, so accounts saved before services existed
+    /// stay on Auto-RoK.
+    /// </summary>
+    public BotServiceKind Service { get; set; } = BotServiceKind.AutoRok;
+
+    /// <summary>The username used to sign in (an email on the old auto-rok.com).</summary>
     public string Login { get; set; } = "";
 
     /// <summary>DPAPI-encrypted password (Base64). Never plaintext on disk.</summary>
     public string EncryptedPassword { get; set; } = "";
 
-    /// <summary>The App-Control "device name" (the site calls it that, not "machine name").</summary>
+    /// <summary>
+    /// The "device name" the old auto-rok.com asked for after sign-in. Neither current
+    /// service asks (<see cref="SiteConfig.PromptsForDeviceName"/>); kept for one that might.
+    /// </summary>
     public string DeviceName { get; set; } = "";
+
+    /// <summary>
+    /// Which language to put the site into for this account, as the code the site shows
+    /// ("EN", "VI", ...). Blank leaves whatever the site chooses. Only services whose
+    /// <see cref="SiteConfig.Languages"/> is non-empty offer a choice — auto-rok.pro needs no
+    /// language switch, rokbots.org does. It matters because the automation recognises
+    /// English labels (Start/Stop, the device-name prompt, maintenance).
+    /// </summary>
+    public string Language { get; set; } = "";
 
     public BrowserKind Browser { get; set; } = BrowserKind.Edge;
 
@@ -38,10 +58,20 @@ public sealed class Profile
     /// <summary>The last known RUNNING/STOPPED state we observed, for display after restart.</summary>
     public RunState LastKnownState { get; set; } = RunState.Unknown;
 
-    /// <summary>Effective browser-profile key (falls back to a sanitized name).</summary>
+    /// <summary>
+    /// Effective browser-profile key (falls back to a sanitized name).
+    ///
+    /// An explicit key is always honoured as typed — that is how two accounts deliberately
+    /// share one session. A blank key is derived, and for anything other than Auto-RoK the
+    /// service is folded in: two accounts of the same name on different services are
+    /// unrelated logins and must not land in the same user-data-dir. Auto-RoK keeps the
+    /// bare name so every session saved before services existed stays signed in.
+    /// </summary>
     [JsonIgnore]
     public string EffectiveProfileKey =>
-        string.IsNullOrWhiteSpace(BrowserProfileKey) ? Sanitize(Name) : Sanitize(BrowserProfileKey);
+        !string.IsNullOrWhiteSpace(BrowserProfileKey) ? Sanitize(BrowserProfileKey)
+        : Service == BotServiceKind.AutoRok ? Sanitize(Name)
+        : Sanitize($"{Name} ({Service.DisplayName()})");
 
     public static string Sanitize(string s)
     {

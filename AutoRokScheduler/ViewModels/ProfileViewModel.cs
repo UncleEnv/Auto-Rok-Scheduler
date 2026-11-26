@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using AutoRokScheduler.Models;
 
@@ -24,11 +25,34 @@ public sealed class ProfileViewModel : ObservableObject
     public string Name => Model.Name;
     public string Login => Model.Login;
     public string DeviceName => Model.DeviceName;
+    /// <summary>Service name, with the site language when the account pins one ("ROKBOT (EN)").</summary>
+    public string ServiceText => string.IsNullOrWhiteSpace(Model.Language)
+        ? Model.Service.DisplayName()
+        : $"{Model.Service.DisplayName()} ({Model.Language})";
     public string BrowserText => Model.Browser.ToString();
     public string ProfileKeyText => Model.EffectiveProfileKey;
 
-    /// <summary>Sidebar subtitle.</summary>
-    public string Subtitle => string.IsNullOrWhiteSpace(Model.Login) ? "(no login set)" : Model.Login;
+    /// <summary>
+    /// The header's second line: login, device name where the service uses one, and the
+    /// browser. Built here rather than as several bound TextBlocks so an empty part leaves
+    /// no stray "·" behind it.
+    /// </summary>
+    public string DetailLine
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(Model.Login)) parts.Add(Model.Login);
+            if (!string.IsNullOrWhiteSpace(Model.DeviceName)) parts.Add(Model.DeviceName);
+            parts.Add(Model.Browser.ToString());
+            return string.Join("  ·  ", parts);
+        }
+    }
+
+    /// <summary>Sidebar subtitle. Leads with the service: it's the one place all accounts
+    /// are visible at once, so which site each drives should be readable without clicking.</summary>
+    public string Subtitle =>
+        ServiceText + " · " + (string.IsNullOrWhiteSpace(Model.Login) ? "(no login set)" : Model.Login);
 
     public RunState State
     {
@@ -78,6 +102,8 @@ public sealed class ProfileViewModel : ObservableObject
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(Login));
         OnPropertyChanged(nameof(DeviceName));
+        OnPropertyChanged(nameof(ServiceText));
+        OnPropertyChanged(nameof(DetailLine));
         OnPropertyChanged(nameof(BrowserText));
         OnPropertyChanged(nameof(ProfileKeyText));
         OnPropertyChanged(nameof(Subtitle));

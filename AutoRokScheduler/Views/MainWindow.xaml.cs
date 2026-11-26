@@ -76,7 +76,7 @@ public partial class MainWindow : Window
             Browser = _vm.Settings.DefaultBrowser
         };
         _vm.LogUi($"Opening account editor (new, busy={_vm.IsBusy}).");
-        var dlg = new ProfileEditWindow(p, _vm.ExistingProfileKeys(), isNew: true) { Owner = this };
+        var dlg = new ProfileEditWindow(p, _vm.ExistingProfileKeys(), isNew: true, _vm.State.SiteFor) { Owner = this };
         var ok = dlg.ShowDialog() == true;
         _vm.LogUi($"Account editor closed ({(ok ? "saved" : "cancelled")}).");
         if (ok)
@@ -89,7 +89,7 @@ public partial class MainWindow : Window
         // Traced with the busy flag so an intermittent "dialog opened but was unusable"
         // can be correlated against a browser/driver launch stealing foreground focus.
         _vm.LogUi($"Opening account editor for '{pvm.Name}' (busy={_vm.IsBusy}).");
-        var dlg = new ProfileEditWindow(pvm.Model, _vm.ExistingProfileKeys(), isNew: false) { Owner = this };
+        var dlg = new ProfileEditWindow(pvm.Model, _vm.ExistingProfileKeys(), isNew: false, _vm.State.SiteFor) { Owner = this };
         var ok = dlg.ShowDialog() == true;
         _vm.LogUi($"Account editor closed ({(ok ? "saved" : "cancelled")}).");
         if (ok)

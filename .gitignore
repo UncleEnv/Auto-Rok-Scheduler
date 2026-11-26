@@ -44,3 +44,10 @@ $RECYCLE.BIN/
 # ---- App runtime data (never committed; lives in %LocalAppData% anyway) ----
 config.json
 BrowserProfiles/
+
+# ---- RoK Bot Portal (web) ----
+# bin/ here is source (setup.php), not build output.
+!RokBotWeb/bin/
+# Server-side secrets (DB password, encryption key) and runtime state — never commit.
+RokBotWeb/config/config.json
+RokBotWeb/var/

@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Background worker for the RokBot web portal: turns schedules into jobs and runs them
+       with the desktop app's own SeleniumBot. Runs on the server as a Windows service (nssm). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>RokBotWorker</RootNamespace>
+    <AssemblyName>RokBotWorker</AssemblyName>
+    <Version>1.0.0</Version>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!-- Shared with the desktop app by link, never copied: one SeleniumBot, verified live. -->
+  <ItemGroup>
+    <Compile Include="..\AutoRokScheduler\Models\*.cs" Link="Shared\Models\%(Filename)%(Extension)" />
+    <Compile Include="..\AutoRokScheduler\Services\SeleniumBot.cs" Link="Shared\Services\SeleniumBot.cs" />
+    <Compile Include="..\AutoRokScheduler\Services\BrowserProcessCleanup.cs" Link="Shared\Services\BrowserProcessCleanup.cs" />
+    <Compile Include="..\AutoRokScheduler\Services\ProcessJob.cs" Link="Shared\Services\ProcessJob.cs" />
+    <Compile Include="..\AutoRokScheduler\Services\AppPaths.cs" Link="Shared\Services\AppPaths.cs" />
+    <Compile Include="..\AutoRokScheduler\Services\CredentialProtector.cs" Link="Shared\Services\CredentialProtector.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MySqlConnector" Version="3.0.0" />
+    <PackageReference Include="Selenium.WebDriver" Version="4.47.0" />
+    <PackageReference Include="Selenium.Support" Version="4.47.0" />
+    <PackageReference Include="System.Management" Version="10.0.0" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+  </ItemGroup>
+
+</Project>

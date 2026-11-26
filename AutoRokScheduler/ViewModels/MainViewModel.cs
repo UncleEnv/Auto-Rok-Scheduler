@@ -33,7 +33,9 @@ public sealed class MainViewModel : ObservableObject
 
     public AppState State => _state;
     public AppSettings Settings => _state.Settings;
-    public SiteConfig Site => _state.Site;
+
+    /// <summary>The URLs/selectors an account's service is driven by.</summary>
+    public SiteConfig SiteFor(Profile profile) => _state.SiteFor(profile);
 
     public MainViewModel()
     {
@@ -54,7 +56,11 @@ public sealed class MainViewModel : ObservableObject
         _timer.Tick += OnTick;
         _timer.Start();
 
-        LogInfo("Ready. " + (Profiles.Count == 0 ? "Add an account to begin." : $"{Profiles.Count} account(s) loaded."), LogLevel.Info);
+        // The version is logged because an old copy of the exe is easy to launch by accident
+        // (a stale publish folder, a shortcut to a previous build) and behaves like a bug:
+        // a build that predates a field drops that field when it saves config.json.
+        LogInfo($"Ready. {AppVersion.Describe()} — " +
+                (Profiles.Count == 0 ? "add an account to begin." : $"{Profiles.Count} account(s) loaded."), LogLevel.Info);
     }
 
     private ProfileViewModel? _selected;
@@ -89,7 +95,7 @@ public sealed class MainViewModel : ObservableObject
         Profiles.Add(vm);
         Selected = vm;
         Save();
-        LogInfo($"Added account '{p.Name}'.", LogLevel.Success);
+        LogInfo($"Added account '{p.Name}' on {p.Service.DisplayName()}.", LogLevel.Success);
         return vm;
     }
 
@@ -97,7 +103,7 @@ public sealed class MainViewModel : ObservableObject
     {
         vm.RefreshHeader();
         Save();
-        LogInfo($"Saved account '{vm.Name}'.", LogLevel.Info);
+        LogInfo($"Saved account '{vm.Name}' on {vm.ServiceText} (session '{vm.ProfileKeyText}').", LogLevel.Info);
     }
 
     public void RemoveProfile(ProfileViewModel vm)
@@ -179,7 +185,12 @@ public sealed class MainViewModel : ObservableObject
     {
         if (ScheduleEvaluator.NextOccurrence(entry, DateTime.Now) is not { } next) return "";
         var when = next.Date == DateTime.Today ? $"today {next:HH:mm}" : $"{next:ddd d MMM} {next:HH:mm}";
-        return $" Next run: {when}.";
+
+        // A Start never runs on the stated minute, so saying only the minute would be a lie.
+        var spread = entry.Action == BotAction.Start
+            ? $" (±{ScheduleEvaluator.JitterWindowMinutes} min randomised)"
+            : "";
+        return $" Next run: {when}{spread}.";
     }
 
     // -------------------------------------------------------------- actions
@@ -328,11 +339,22 @@ public sealed class MainViewModel : ObservableObject
     private void ArmDueEntries(DateTime now)
     {
         var catchUp = _state.Settings.CatchUpMissed;
+        var drew = false;
 
         foreach (var pvm in Profiles)
         {
             foreach (var svm in pvm.Schedules)
             {
+                // Start slots get their random offset for the day before the due test, so the
+                // drawn moment is what IsDue compares against.
+                if (svm.Model.Enabled && ScheduleEvaluator.EnsureJitter(svm.Model, now))
+                {
+                    drew = true;
+                    var at = ScheduleEvaluator.EffectiveMoment(svm.Model, now);
+                    if (at > now)
+                        LogInfo($"{pvm.Name}: {svm.Model.Action} {svm.Model.TimeOfDay:HH:mm} runs at {at:HH:mm:ss} today ({ScheduleEvaluator.DescribeJitter(svm.Model)}).", LogLevel.Info);
+                }
+
                 if (!ScheduleEvaluator.IsDue(svm.Model, now, catchUp, _awakeSince)) continue;
                 if (_pending.Any(p => p.Schedule == svm)) continue; // already queued
 
@@ -342,6 +364,8 @@ public sealed class MainViewModel : ObservableObject
                     LogInfo($"⏰ {pvm.Name} {svm.Model.Action} ({svm.Model.TimeOfDay:HH:mm}) is due — queued, runs as soon as the current action finishes.", LogLevel.Info);
             }
         }
+
+        if (drew) Save();   // keep the planned moment across a restart
     }
 
     /// <summary>Runs the next queued slot, if the runner is free.</summary>

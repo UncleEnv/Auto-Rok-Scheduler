@@ -32,6 +32,21 @@ public sealed class ScheduleEntry
     /// </summary>
     public DateTime LastFired { get; set; } = DateTime.MinValue;
 
+    /// <summary>
+    /// The day <see cref="JitterMs"/> was drawn for. A Start slot is deliberately not run at
+    /// the exact minute shown: it is offset by a random amount once per day, so the farm does
+    /// not start on the same clock tick every morning. Persisted with the offset so a restart
+    /// between the draw and the slot keeps the same planned moment instead of re-rolling.
+    /// </summary>
+    public DateTime JitterDate { get; set; } = DateTime.MinValue;
+
+    /// <summary>
+    /// Signed millisecond offset applied to <see cref="TimeOfDay"/> for the day in
+    /// <see cref="JitterDate"/>, within ±<see cref="Services.ScheduleEvaluator.JitterWindowMinutes"/>
+    /// minutes. Start actions only; Stop always runs at the stated time.
+    /// </summary>
+    public int JitterMs { get; set; }
+
     /// <summary>Human-readable day summary, e.g. "Mon-Fri", "Daily", "Sat, Sun".</summary>
     public string DaysSummary()
     {

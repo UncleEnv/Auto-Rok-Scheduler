@@ -10,11 +10,17 @@ namespace AutoRokScheduler.Services;
 /// </summary>
 public static class AppPaths
 {
+    /// <summary>
+    /// Replaces <see cref="Root"/> when set. Unused by the desktop app; the web portal's
+    /// worker runs as LocalSystem and keeps its browser profiles under ProgramData instead.
+    /// </summary>
+    public static string? RootOverride { get; set; }
+
     public static string Root
     {
         get
         {
-            var dir = Path.Combine(
+            var dir = RootOverride ?? Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "AutoRokScheduler");
             Directory.CreateDirectory(dir);

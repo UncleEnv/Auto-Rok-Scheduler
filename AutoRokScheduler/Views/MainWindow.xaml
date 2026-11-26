@@ -120,11 +120,9 @@
                         <StackPanel>
                             <TextBlock Text="{Binding Selected.Name}" FontSize="22" FontWeight="Bold"/>
                             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                <TextBlock Text="{Binding Selected.Login}" Foreground="{StaticResource MutedBrush}"/>
+                                <TextBlock Text="{Binding Selected.ServiceText}" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold"/>
                                 <TextBlock Text="  ·  " Foreground="{StaticResource MutedBrush}"/>
-                                <TextBlock Text="{Binding Selected.DeviceName}" Foreground="{StaticResource MutedBrush}"/>
-                                <TextBlock Text="  ·  " Foreground="{StaticResource MutedBrush}"/>
-                                <TextBlock Text="{Binding Selected.BrowserText}" Foreground="{StaticResource MutedBrush}"/>
+                                <TextBlock Text="{Binding Selected.DetailLine}" Foreground="{StaticResource MutedBrush}"/>
                             </StackPanel>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">

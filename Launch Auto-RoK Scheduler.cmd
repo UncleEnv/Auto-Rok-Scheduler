@@ -4,36 +4,38 @@ rem  Auto-RoK Scheduler launcher
 rem  Double-click this to open the app without hunting through build folders.
 rem  Works from the repo root (finds the built/published exe) and, if copied
 rem  next to a published exe, launches that. Falls back to `dotnet run`.
+rem
+rem  It launches the NEWEST exe it can find, not the first one. Picking the
+rem  first used to mean a months-old publish folder quietly beat the build you
+rem  just made -- and an older build drops any config.json field it does not
+rem  know about, so settings appear not to save.
 rem ============================================================================
 setlocal
 set "HERE=%~dp0"
 set "APP=AutoRokScheduler"
 
-rem 1) Published exe sitting next to this launcher (e.g. inside a release zip)
-if exist "%HERE%%APP%.exe" (
-    start "" "%HERE%%APP%.exe"
+set "C1=%HERE%%APP%.exe"
+set "C2=%HERE%%APP%\bin\Release\net10.0-windows\win-x64\publish\%APP%.exe"
+set "C3=%HERE%%APP%\bin\Release\net10.0-windows\%APP%.exe"
+set "C4=%HERE%%APP%\bin\Debug\net10.0-windows\%APP%.exe"
+
+rem A published exe next to this launcher (a release zip) is always the intended one.
+if exist "%C1%" (
+    start "" "%C1%"
     goto :eof
 )
 
-rem 2) Self-contained publish output
-if exist "%HERE%%APP%\bin\Release\net10.0-windows\win-x64\publish\%APP%.exe" (
-    start "" "%HERE%%APP%\bin\Release\net10.0-windows\win-x64\publish\%APP%.exe"
+rem Otherwise pick whichever build folder holds the most recent exe.
+set "NEWEST="
+for /f "usebackq delims=" %%P in (`powershell -NoProfile -Command ^
+    "@('%C2%','%C3%','%C4%') | Where-Object { Test-Path $_ } | Get-Item | Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName"`) do set "NEWEST=%%P"
+
+if defined NEWEST (
+    start "" "%NEWEST%"
     goto :eof
 )
 
-rem 3) Plain Release build
-if exist "%HERE%%APP%\bin\Release\net10.0-windows\%APP%.exe" (
-    start "" "%HERE%%APP%\bin\Release\net10.0-windows\%APP%.exe"
-    goto :eof
-)
-
-rem 4) Debug build
-if exist "%HERE%%APP%\bin\Debug\net10.0-windows\%APP%.exe" (
-    start "" "%HERE%%APP%\bin\Debug\net10.0-windows\%APP%.exe"
-    goto :eof
-)
-
-rem 5) Nothing built yet — run from source (needs the .NET SDK)
+rem Nothing built yet -- run from source (needs the .NET SDK)
 echo No built app found. Building and running from source (requires .NET 10 SDK)...
 where dotnet >nul 2>nul
 if errorlevel 1 (

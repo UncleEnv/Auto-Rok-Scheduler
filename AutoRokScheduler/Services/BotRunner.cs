@@ -30,7 +30,7 @@ public sealed class BotRunner
             {
                 var state = _getState();
                 using var bot = new SeleniumBot(
-                    state.Site, state.Settings,
+                    state.SiteFor(profile), state.Settings,
                     msg => Log?.Invoke($"[{profile.Name}] {msg}"));
                 return bot.RunAction(profile, action, ct);
             }, ct).ConfigureAwait(false);
@@ -51,7 +51,7 @@ public sealed class BotRunner
             {
                 var state = _getState();
                 using var bot = new SeleniumBot(
-                    state.Site, state.Settings,
+                    state.SiteFor(profile), state.Settings,
                     msg => Log?.Invoke($"[{profile.Name}] {msg}"));
                 return bot.ReadStatusOnly(profile, ct);
             }, ct).ConfigureAwait(false);

@@ -22,10 +22,26 @@
 
             <!-- form -->
             <StackPanel Grid.Row="1" Margin="20,18,20,4">
-                <TextBlock Text="ACCOUNT NAME" Style="{StaticResource FieldLabel}"/>
+                <TextBlock Text="BOT SERVICE" Style="{StaticResource FieldLabel}"/>
+                <ComboBox x:Name="ServiceCombo" SelectionChanged="ServiceCombo_SelectionChanged">
+                    <ComboBoxItem Content="Auto-RoK"/>
+                    <ComboBoxItem Content="ROKBOT"/>
+                </ComboBox>
+                <TextBlock x:Name="ServiceHint" TextWrapping="Wrap" Foreground="{StaticResource IdleBrush}"
+                           FontSize="11" Margin="2,4,0,0"/>
+
+                <!-- Only shown for a service that has a language switch (see SiteConfig.Languages). -->
+                <StackPanel x:Name="LanguagePanel">
+                    <TextBlock Text="SITE LANGUAGE" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
+                    <ComboBox x:Name="LanguageCombo"/>
+                    <TextBlock Text="The site is switched to this before signing in. The bot reads English labels, so EN is recommended."
+                               TextWrapping="Wrap" Foreground="{StaticResource IdleBrush}" FontSize="11" Margin="2,4,0,0"/>
+                </StackPanel>
+
+                <TextBlock Text="ACCOUNT NAME" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
                 <TextBox x:Name="NameBox"/>
 
-                <TextBlock Text="LOGIN (EMAIL)" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
+                <TextBlock Text="LOGIN (USERNAME)" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
                 <TextBox x:Name="LoginBox"/>
 
                 <TextBlock Text="PASSWORD" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
@@ -33,10 +49,13 @@
                 <TextBlock x:Name="PassHint" Text="Leave blank to keep the current password." Foreground="{StaticResource IdleBrush}"
                            FontSize="11" Margin="2,4,0,0" Visibility="Collapsed"/>
 
-                <TextBlock Text="DEVICE NAME" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
-                <TextBox x:Name="DeviceBox"/>
-                <TextBlock Text="The name the site asks for on first sign-in (e.g. Uncle)." Foreground="{StaticResource IdleBrush}"
-                           FontSize="11" Margin="2,4,0,0"/>
+                <!-- Hidden for a service that never asks for one. -->
+                <StackPanel x:Name="DevicePanel">
+                    <TextBlock Text="DEVICE NAME" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
+                    <TextBox x:Name="DeviceBox"/>
+                    <TextBlock x:Name="DeviceHint" TextWrapping="Wrap" Foreground="{StaticResource IdleBrush}"
+                               FontSize="11" Margin="2,4,0,0"/>
+                </StackPanel>
 
                 <TextBlock Text="BROWSER" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
                 <ComboBox x:Name="BrowserCombo">
