@@ -1,5 +1,12 @@
 # Auto-RoK Scheduler
 
+> **Retired in favour of the RoK Bot Portal (November 2026).** All accounts now run from the
+> web portal at **https://botportal.digitalarch.nl** (see [`RokBotWeb/README.md`](RokBotWeb/README.md)).
+> The desktop app's own accounts and data were removed. Its code stays in this repo because
+> the portal's runner (`RokBotWorker`) is built from the same sign-in and Start/Stop code —
+> don't delete `AutoRokScheduler/`. Running the desktop app and the portal for the same
+> account would schedule it twice.
+
 A Windows desktop app that logs into **auto-rok.pro** in an isolated browser and
 switches your game tab's **Auto** on (Start) or off (Stop) automatically, on a schedule
 you set. Multiple accounts are supported, each with its own credentials and
