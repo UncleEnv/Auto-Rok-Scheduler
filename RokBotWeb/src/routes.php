@@ -20,6 +20,7 @@ function dispatch(string $method, string $path): void
         ['POST', '#^/bots/(\d+)/pause$#',          'do_bot_pause'],
         ['POST', '#^/bots/(\d+)/attach$#',         'do_bot_attach'],
         ['POST', '#^/bots/(\d+)/detach$#',         'do_bot_detach'],
+        ['POST', '#^/bots/(\d+)/timing$#',         'do_bot_timing'],
 
         ['GET',  '#^/schedules$#',                 'page_schedules'],
         ['GET',  '#^/schedules/new$#',             'page_schedule_new'],
@@ -39,6 +40,8 @@ function dispatch(string $method, string $path): void
         ['GET',  '#^/activity$#',                  'page_activity'],
         ['GET',  '#^/account$#',                   'page_account'],
         ['POST', '#^/account/password$#',          'do_account_password'],
+        ['POST', '#^/account/tokens$#',            'do_token_create'],
+        ['POST', '#^/account/tokens/(\d+)/revoke$#','do_token_revoke'],
     ];
     foreach ($routes as [$m, $re, $fn]) {
         if ($m === $method && preg_match($re, $path, $mm)) {
@@ -104,14 +107,67 @@ function api_status(): void
     $out = ['worker' => worker_status(), 'bots' => []];
     if ($ids) {
         $in = implode(',', array_fill(0, count($ids), '?'));
-        foreach (rows("SELECT id, user_id, state, state_message, state_at FROM bots WHERE id IN ($in)", $ids) as $b) {
+        $seen = [];
+        foreach (rows("SELECT id, user_id, service, state, state_message, state_at, live_json, live_at, viewed_at FROM bots WHERE id IN ($in)", $ids) as $b) {
             if (!can_manage_bot($b, $u)) continue;
             $busy = (int)val("SELECT COUNT(*) FROM jobs WHERE bot_id = ? AND status IN ('queued','running')", [$b['id']]);
             $out['bots'][$b['id']] = ['state' => $b['state'], 'message' => $b['state_message'], 'busy' => $busy > 0,
-                                      'badge' => state_badge($b['state'], $b['state_message'])];
+                                      'badge' => state_badge($b['state'], $b['state_message']),
+                                      'troops' => troops_html($b)];
+            if ($b['service'] === 'autorok' && (!$b['viewed_at'] || strtotime($b['viewed_at'] . ' UTC') < time() - 30)) $seen[] = (int)$b['id'];
         }
+        // "Someone is looking at these": the worker only polls live troop counts for bots
+        // viewed in the last few minutes. Written at most every 30 s per bot.
+        if ($seen) q('UPDATE bots SET viewed_at = UTC_TIMESTAMP() WHERE id IN (' . implode(',', $seen) . ')');
     }
     json_out($out);
+}
+
+/**
+ * The live troops line for a bot ("7/7 troops out · 5 gather · 2 on the way"), from the
+ * worker's latest TabOverview read. Empty when there is no recent reading.
+ */
+function troops_html(array $b): string
+{
+    if (($b['service'] ?? '') !== 'autorok') return '';
+    $live = !empty($b['live_json']) ? json_decode($b['live_json'], true) : null;
+    $fresh = $b['live_at'] && strtotime($b['live_at'] . ' UTC') > time() - 15 * 60;
+    if (!$live || !$fresh) {
+        return '<span class="tr-wait"><span class="pulse"></span>Live troops appear while this page is open</span>';
+    }
+    $html = [];
+    foreach ($live['tabs'] ?? [] as $t) {
+        $apHtml = '';
+        if (!empty($t['ap']['max'])) {
+            $ap = $t['ap'];
+            // Same estimate auto-rok.pro shows: the reading plus regeneration since, capped at max.
+            $cur = (int)$ap['cur'];
+            if (!empty($ap['at']) && $ap['perHour'] > 0)
+                $cur = min((int)$ap['max'], (int)floor($cur + $ap['perHour'] * max(0, time() - (int)$ap['at']) / 3600));
+            $apPct = min(100, (int)round(100 * $cur / max(1, $ap['max'])));
+            $full = $cur >= $ap['max'];
+            $title = $full ? 'Action points full' : ($ap['perHour'] > 0
+                ? '+' . $ap['perHour'] . '/h · full in ' . duration_hm((int)ceil(($ap['max'] - $cur) / $ap['perHour'] * 3600))
+                : 'Action points');
+            $apHtml = '<span class="tr-ap' . ($full ? ' full' : '') . '" title="' . h($title) . '"><span class="ico bolt"></span>'
+                    . '<b>' . number_format($cur) . '</b>/' . number_format($ap['max']) . ' AP'
+                    . '<span class="ap-meter" style="--p:' . $apPct . '%"></span></span>';
+        }
+        if (!empty($t['off'])) { $html[] = '<span class="tr-off">No troop data — the game is not running</span>' . $apHtml; continue; }
+        $used = (int)($t['used'] ?? $t['out'] ?? 0);
+        $limit = (int)($t['limit'] ?? 0);
+        $pct = $limit > 0 ? min(100, (int)round(100 * $used / $limit)) : 0;
+        $parts = '';
+        foreach ($t['parts'] ?? [] as $p) {
+            $parts .= '<span class="tr-part k-' . h($p['kind']) . '"><i></i>' . (int)$p['n'] . ' ' . h($p['label']) . '</span>';
+        }
+        $html[] = '<span class="tr-head"><b>' . $used . ($limit ? '/' . $limit : '') . '</b> troops out</span>'
+                . ($limit ? '<span class="tr-meter" style="--p:' . $pct . '%"></span>' : '')
+                . $parts . $apHtml;
+    }
+    $age = time() - strtotime($b['live_at'] . ' UTC') + (int)($live['tabs'][0]['age'] ?? 0);
+    $html[] = '<span class="tr-age" title="When auto-rok.pro last read the game">' . ($age < 60 ? 'live' : intdiv($age, 60) . ' min ago') . '</span>';
+    return implode('', $html);
 }
 
 // ================================================================ bots
@@ -119,12 +175,45 @@ function api_status(): void
 function bots_with_extras(array $bots): array
 {
     foreach ($bots as &$b) {
-        $b['schedules'] = rows('SELECT s.id, s.name, s.is_preset, s.kingdom FROM bot_schedules bs JOIN schedules s ON s.id = bs.schedule_id WHERE bs.bot_id = ? ORDER BY s.is_preset DESC, s.name', [$b['id']]);
+        $b['schedules'] = rows("SELECT s.id, s.name, s.is_preset, s.kingdom, s.event_stop_before, s.event_start_after,
+                                       bs.stop_before, bs.start_after,
+                                       (SELECT COUNT(*) FROM schedule_entries e WHERE e.schedule_id = s.id AND e.action = 'event') AS events,
+                                       (SELECT MIN(e.run_at_utc) FROM schedule_entries e WHERE e.schedule_id = s.id AND e.action = 'event'
+                                          AND e.enabled = 1 AND e.run_at_utc > UTC_TIMESTAMP()) AS next_event
+                                FROM bot_schedules bs JOIN schedules s ON s.id = bs.schedule_id
+                                WHERE bs.bot_id = ? ORDER BY s.is_preset DESC, s.name", [$b['id']]);
         $b['upcoming'] = bot_upcoming((int)$b['id']);
         $b['busy'] = (int)val("SELECT COUNT(*) FROM jobs WHERE bot_id = ? AND status IN ('queued','running')", [$b['id']]) > 0;
-        $b['last_job'] = row('SELECT * FROM jobs WHERE bot_id = ? ORDER BY id DESC LIMIT 1', [$b['id']]);
+        // The last thing that actually switched the bot: the hourly stats checks are noise here.
+        $b['last_job'] = row("SELECT * FROM jobs WHERE bot_id = ? AND action IN ('start','stop') ORDER BY id DESC LIMIT 1", [$b['id']]);
+        $b['stats'] = bot_stats($b);
     }
     return $bots;
+}
+
+/**
+ * The card's view of the farming stats the worker stored (bots.stats_json): one set of
+ * numbers for the login. A login holding several game tabs is summed, except active time,
+ * which is averaged (summing it would read as more hours than a day has).
+ */
+function bot_stats(array $b): ?array
+{
+    if (empty($b['stats_json'])) return null;
+    $raw = json_decode($b['stats_json'], true);
+    $tabs = is_array($raw['tabs'] ?? null) ? $raw['tabs'] : [];
+    if (!$tabs) return null;
+    $s = ['at' => $b['stats_at'], 'tabs' => count($tabs), 'active' => 0, 'of' => 0, 'gems' => 0, 'bonus' => 0,
+          'nodes' => 0, 'barbs' => 0, 'crystal' => 0, 'forts' => 0, 'rallies' => 0, 'hourly' => [], 'names' => []];
+    foreach ($tabs as $t) {
+        $d = $t['day'] ?? [];
+        foreach (['active', 'of', 'gems', 'bonus', 'nodes', 'barbs', 'crystal', 'forts', 'rallies'] as $k) $s[$k] += (int)($d[$k] ?? 0);
+        foreach ($t['gems'] ?? [] as [$ts, $n]) $s['hourly'][(int)$ts] = ($s['hourly'][(int)$ts] ?? 0) + (int)$n;
+        $s['names'][] = trim(($t['tag'] ?? '') !== '' ? "[{$t['tag']}] {$t['name']}" : ($t['name'] ?? ''));
+    }
+    if ($s['tabs'] > 1) { $s['active'] = intdiv($s['active'], $s['tabs']); $s['of'] = intdiv($s['of'], $s['tabs']); }
+    ksort($s['hourly']);
+    $s['hourly'] = array_map(fn($ts, $n) => [$ts, $n], array_keys($s['hourly']), array_values($s['hourly']));
+    return $s;
 }
 
 function page_dashboard(): void
@@ -252,6 +341,42 @@ function do_bot_detach(int $id): void
     back();
 }
 
+/**
+ * A bot's own minutes around a preset's events: stop N minutes before each event, start
+ * M minutes after it. Blank / "reset" = the preset's defaults. Moves attached_at, which the
+ * worker treats as "nothing at or before this fires" — so changing the numbers never sets
+ * off a slot that the new numbers put in the past.
+ */
+function do_bot_timing(int $id): void
+{
+    $bot = bot_or_404($id);
+    $sid = post_int('schedule_id');
+    $s = row('SELECT s.* FROM bot_schedules bs JOIN schedules s ON s.id = bs.schedule_id WHERE bs.bot_id = ? AND bs.schedule_id = ? AND s.is_preset = 1', [$id, $sid]);
+    if (!$s) forbidden();
+
+    if (post('reset') === '1') {
+        $before = $after = null;
+    } else {
+        $before = post('stop_before') === '' ? null : post_int('stop_before');
+        $after = post('start_after') === '' ? null : post_int('start_after');
+        if (($before !== null && ($before < 0 || $before > 720)) || ($after !== null && ($after < 1 || $after > 1440))) {
+            flash('error', 'Stop: 0–720 minutes before. Start: 1–1440 minutes after.');
+            back();
+        }
+        // Same as the preset's default → store NULL, so a later change of the default applies.
+        if ($before === (int)$s['event_stop_before']) $before = null;
+        if ($after === (int)$s['event_start_after']) $after = null;
+    }
+    q('UPDATE bot_schedules SET stop_before = ?, start_after = ?, attached_at = UTC_TIMESTAMP() WHERE bot_id = ? AND schedule_id = ?',
+      [$before, $after, $id, $sid]);
+    $b = $before ?? (int)$s['event_stop_before'];
+    $a = $after ?? (int)$s['event_start_after'];
+    bot_log($id, 'info', "Timing for \"{$s['name']}\": stop {$b} min before, start {$a} min after each event"
+                         . ($before === null && $after === null ? ' (preset default).' : '.'));
+    flash('success', "Saved: stops " . minutes_label($b) . " before and starts " . minutes_label($a) . " after each event. Times already past are not run.");
+    back();
+}
+
 // ================================================================ schedules
 
 function page_schedules(): void
@@ -307,6 +432,20 @@ function do_schedule_save(): void
     if ($id) {
         $s = schedule_or_404($id);
         q('UPDATE schedules SET name = ?, kingdom = ?, description = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?', [$name, $kingdom, $desc, $id]);
+        if ($s['is_preset'] && isset($_POST['event_stop_before'], $_POST['event_start_after'])) {
+            $before = post_int('event_stop_before');
+            $after = post_int('event_start_after');
+            if ($before < 0 || $before > 720 || $after < 1 || $after > 1440) {
+                flash('error', 'Default stop: 0–720 minutes before. Default start: 1–1440 minutes after.');
+                back();
+            }
+            if ($before !== (int)$s['event_stop_before'] || $after !== (int)$s['event_start_after']) {
+                q('UPDATE schedules SET event_stop_before = ?, event_start_after = ? WHERE id = ?', [$before, $after, $id]);
+                // Bots on the defaults now have new times: treat it as an edit for them, so
+                // nothing the new numbers put in the past fires (the worker's guard).
+                q('UPDATE bot_schedules SET attached_at = UTC_TIMESTAMP() WHERE schedule_id = ? AND (stop_before IS NULL OR start_after IS NULL)', [$id]);
+            }
+        }
         flash('success', 'Saved.');
         redirect("/schedules/$id");
     }
@@ -367,6 +506,8 @@ function do_entry_delete(int $id): void
     $e = entry_or_404($id);
     q('DELETE FROM schedule_entries WHERE id = ?', [$id]);
     q("UPDATE jobs SET status = 'cancelled', message = 'schedule entry deleted', finished_at = UTC_TIMESTAMP() WHERE entry_id = ? AND status = 'queued'", [$id]);
+    // The API's updatedAt tells other apps to re-read the schedule; a removal must move it too.
+    q('UPDATE schedules SET updated_at = UTC_TIMESTAMP() WHERE id = ?', [$e['schedule_id']]);
     flash('success', 'Removed.');
     back();
 }
@@ -377,23 +518,23 @@ function do_entry_toggle(int $id): void
     // updated_at moves too: the worker never runs a slot at or before an entry's last
     // change, so re-enabling one whose time just passed can't fire it on the spot.
     q('UPDATE schedule_entries SET enabled = 1 - enabled, updated_at = UTC_TIMESTAMP() WHERE id = ?', [$id]);
+    q('UPDATE schedules SET updated_at = UTC_TIMESTAMP() WHERE id = ?', [$e['schedule_id']]);
     back();
 }
 
 function do_schedule_generate(int $id): void
 {
     $s = schedule_or_404($id);
-    $stopBefore = max(0, post_int('stop_before', 45));
-    $restartAfter = max(1, post_int('restart_after', 140));
-    [$entries, $errors] = build_event_entries(post('lines'), post_int('year', (int)gmdate('Y')), $stopBefore, $restartAfter);
+    if (!$s['is_preset']) forbidden();
+    [$entries, $errors] = build_event_entries(post('lines'), post_int('year', (int)gmdate('Y')));
     if ($errors) { flash('error', implode(' · ', array_slice($errors, 0, 5))); back(); }
     if (!$entries) { flash('error', 'No lines to build from.'); back(); }
     db()->beginTransaction();
-    if (post('replace') === '1') q("DELETE FROM schedule_entries WHERE schedule_id = ? AND kind = 'once'", [$id]);
+    if (post('replace') === '1') q("DELETE FROM schedule_entries WHERE schedule_id = ? AND action = 'event'", [$id]);
     insert_entries($id, $entries);
     q('UPDATE schedules SET updated_at = UTC_TIMESTAMP() WHERE id = ?', [$id]);
     db()->commit();
-    flash('success', count($entries) . ' stop/start moments created.');
+    flash('success', count($entries) . ' events added.');
     back();
 }
 
@@ -476,8 +617,40 @@ function page_activity(): void
 
 function page_account(): void
 {
-    require_login();
-    render('account', ['title' => 'Account']);
+    $u = require_login();
+    $tokens = rows('SELECT id, name, token_prefix, created_at, last_used_at FROM api_tokens WHERE user_id = ? ORDER BY created_at DESC, id DESC', [$u['id']]);
+    // A token just created is shown on this one page view, then forgotten (only its hash is kept).
+    $new = $_SESSION['new_api_token'] ?? null;
+    unset($_SESSION['new_api_token']);
+    if ($new) header('Cache-Control: no-store');
+    render('account', ['title' => 'Account', 'tokens' => $tokens, 'newToken' => $new]);
+}
+
+/** A read-only API token for another app of this member (Warhorn). See src/api.php. */
+function do_token_create(): void
+{
+    $u = require_login();
+    $name = mb_substr(post('name'), 0, 100);
+    if ($name === '') { flash('error', 'Give the token a name, e.g. the app that will use it.'); redirect('/account#tokens'); }
+    if ((int)val('SELECT COUNT(*) FROM api_tokens WHERE user_id = ?', [$u['id']]) >= API_MAX_TOKENS) {
+        flash('error', 'You have ' . API_MAX_TOKENS . ' tokens already — revoke one you no longer use first.');
+        redirect('/account#tokens');
+    }
+    $token = api_token_generate();
+    q('INSERT INTO api_tokens (user_id, name, token_hash, token_prefix, created_at) VALUES (?, ?, ?, ?, UTC_TIMESTAMP())',
+      [$u['id'], $name, api_token_hash($token), api_token_prefix($token)]);
+    $_SESSION['new_api_token'] = ['name' => $name, 'token' => $token];
+    redirect('/account#tokens');
+}
+
+function do_token_revoke(int $id): void
+{
+    $u = require_login();
+    $t = row('SELECT id, name FROM api_tokens WHERE id = ? AND user_id = ?', [$id, $u['id']]);
+    if (!$t) not_found();
+    q('DELETE FROM api_tokens WHERE id = ?', [$id]);
+    flash('success', "Token \"{$t['name']}\" revoked — anything still using it is refused from now on.");
+    redirect('/account#tokens');
 }
 
 function do_account_password(): void

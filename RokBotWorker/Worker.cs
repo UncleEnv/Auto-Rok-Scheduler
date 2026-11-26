@@ -17,6 +17,7 @@ public sealed class Worker(WorkerConfig cfg, Db db, SecretBox secrets, string ve
     private static readonly TimeSpan MaxCatchUp = TimeSpan.FromHours(1);
 
     private readonly ConcurrentDictionary<uint, Task> _running = new();
+    private readonly LivePoller _live = new(cfg, db);
     private DateTime _lastHousekeep = DateTime.MinValue;
 
     public async Task RunAsync(CancellationToken stop)
@@ -53,7 +54,16 @@ public sealed class Worker(WorkerConfig cfg, Db db, SecretBox secrets, string ve
                 await ScheduleAsync(from, now, stop);
                 lastTick = now;   // only after a successful pass, so an outage doesn't drop slots
 
+                if (cfg.Worker.StatsRefreshMinutes > 0)
+                {
+                    var n = await db.QueueStatsRefreshAsync(cfg.Worker.StatsRefreshMinutes, stop);
+                    if (n > 0) Log.Info($"Queued {n} stats refresh(es).");
+                }
+
                 await DispatchAsync(stop);
+
+                try { await _live.TickAsync(stop); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { Log.Warn($"Live poll skipped: {ex.Message}"); }
 
                 if (now - _lastHousekeep > TimeSpan.FromHours(1))
                 {
@@ -168,16 +178,26 @@ public sealed class Worker(WorkerConfig cfg, Db db, SecretBox secrets, string ve
                 db.BotLogAsync(job.BotId, job.Id, "info", line).GetAwaiter().GetResult();
             }
 
-            var state = await Task.Run(() =>
+            var (state, stats, cookie, agent) = await Task.Run(() =>
             {
                 using var bot = new SeleniumBot(site, settings, BotLine, _ => password);
-                return job.Action switch
+                var s = job.Action switch
                 {
                     "start" => bot.RunAction(profile, BotAction.Start, cts.Token),
                     "stop" => bot.RunAction(profile, BotAction.Stop, cts.Token),
                     _ => bot.ReadStatusOnly(profile, cts.Token),
                 };
+                return (s, bot.Stats, bot.SessionCookieHeader, bot.SessionUserAgent);
             }, CancellationToken.None);
+
+            if (profile.Service == BotServiceKind.AutoRok)
+                _live.Remember(job.BotId, cookie, agent, site.BaseUrl, stats);
+
+            if (stats != null)
+            {
+                try { await db.SaveStatsAsync(job.BotId, stats); }
+                catch (Exception ex) { Log.Warn($"{label}: could not save stats: {ex.Message}"); }
+            }
 
             var result = state switch
             {

@@ -2,8 +2,8 @@
 # kingdom: 2217
 # year: 2026
 # stop_before: 45
-# restart_after: 140
-# description: Baulur offseason events, kingdom 2217 (26 Nov 2026 – 25 Jan 2027). The bot stops 45 min before each event time and starts again 2 h 20 min after that stop. Event times are UTC.
+# start_after: 140
+# description: Baulur offseason events, kingdom 2217 (26 Nov 2026 – 25 Jan 2027). By default the bot stops 45 min before each event and starts again 2 h 20 min after it; each bot can change both. Event times are UTC.
 # Source: "Baulur offseason schedule 2217" image. DATE TIME1 TIME2 TIME3 (UTC).
 26/11 02:00 11:15 22:15
 27/11 07:30 16:45 -

@@ -48,10 +48,52 @@
     return { time: `${parts.hour}:${parts.minute}`, days };
   }
 
+  const ago = d => {
+    const s = Math.max(0, Math.round((Date.now() - d.getTime()) / 1000));
+    if (s < 60) return 'just now';
+    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+    if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+    return `${Math.floor(s / 86400)} d ago`;
+  };
+  const compact = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/, '') + 'M'
+                     : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'K' : String(n);
+  const dayKey = d => new Intl.DateTimeFormat('en-CA', { timeZone: zone() }).format(d);   // YYYY-MM-DD
+
+  // Gems per day for the last 7 days, grouped into the viewer's days (or UTC days).
+  function drawGemChart(el) {
+    let hourly;
+    try { hourly = JSON.parse(el.dataset.hourly || '[]'); } catch { hourly = []; }
+    const perDay = new Map();
+    for (const [ts, n] of hourly) {
+      const k = dayKey(new Date(ts * 1000));
+      perDay.set(k, (perDay.get(k) || 0) + n);
+    }
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(Date.now() - i * 86400000);
+      days.push({ key: dayKey(d), date: d, gems: 0 });
+    }
+    for (const d of days) d.gems = perDay.get(d.key) || 0;
+    const max = Math.max(1, ...days.map(d => d.gems));
+    const today = dayKey(new Date());
+    const bars = el.querySelector('.bars');
+    bars.innerHTML = '';
+    for (const d of days) {
+      const col = document.createElement('div');
+      col.className = 'col' + (d.key === today ? ' today' : '') + (d.gems ? '' : ' zero');
+      col.title = `${new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: zone() }).format(d.date)}: ${d.gems.toLocaleString('en-GB')} gems`;
+      const pct = d.gems ? Math.max(6, Math.round(100 * d.gems / max)) : 0;
+      col.innerHTML = `<span class="v">${d.gems ? compact(d.gems) : ''}</span><span class="b"><i style="height:${pct}%"></i></span>` +
+        `<span class="d">${new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: zone() }).format(d.date)}</span>`;
+      bars.appendChild(col);
+    }
+  }
+
   function paint() {
+    document.querySelectorAll('.gemchart[data-hourly]').forEach(drawGemChart);
     document.querySelectorAll('time.t[data-utc]').forEach(el => {
       const d = new Date(el.dataset.utc);
-      el.textContent = fmt(d, el.dataset.fmt);
+      el.textContent = el.dataset.fmt === 'ago' ? ago(d) : fmt(d, el.dataset.fmt);
       // Hover shows the other view, so either one is a glance away.
       el.title = mode === 'utc'
         ? new Intl.DateTimeFormat('en-GB', { ...FMT.long, timeZone: BROWSER_TZ }).format(d) + ' your time'
@@ -103,6 +145,25 @@
     sync();
   });
 
+  // Preset timing on a bot: live preview of what the numbers do to the next event.
+  const hm = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h` + (m % 60 ? ` ${m % 60} min` : '');
+  function previewTiming(form) {
+    const out = form.querySelector('.tm-preview');
+    const before = parseInt(form.stop_before.value, 10), after = parseInt(form.start_after.value, 10);
+    const head = form.querySelector('.tm-head .chip');
+    const isDefault = before === +form.dataset.defBefore && after === +form.dataset.defAfter;
+    if (head) { head.textContent = isDefault ? 'preset default' : 'custom'; head.className = 'chip' + (isDefault ? '' : ' warn'); }
+    if (!form.dataset.nextEvent || isNaN(before) || isNaN(after)) { out.textContent = ''; return; }
+    const ev = new Date(form.dataset.nextEvent);
+    const t = d => fmt(d, 'datetime');
+    out.textContent = `Next event ${t(ev)} → stop ${fmt(new Date(ev - before * 60000), 'datetime').split(', ').pop()}` +
+      ` · start ${fmt(new Date(+ev + after * 60000), 'datetime').split(', ').pop()} · off ${hm(before + after)}`;
+  }
+  document.querySelectorAll('.timingform').forEach(form => {
+    form.addEventListener('input', () => previewTiming(form));
+    previewTiming(form);
+  });
+
   // Bot form: language only matters for ROKBOT.
   const svc = document.getElementById('service');
   if (svc) {
@@ -152,6 +213,7 @@
       }
       for (const [id, b] of Object.entries(data.bots)) {
         document.querySelectorAll(`[data-state-for="${id}"]`).forEach(el => { if (el.innerHTML !== b.badge) el.innerHTML = b.badge; });
+        document.querySelectorAll(`[data-troops-for="${id}"] .tr-body`).forEach(el => { if (b.troops && el.innerHTML !== b.troops) el.innerHTML = b.troops; });
         document.querySelectorAll(`[data-bot="${id}"] .actions button, .actions[data-bot="${id}"] button`).forEach(btn => { btn.disabled = b.busy; });
         // A run just finished: reload once so "last run", log and errors are current.
         const card = document.querySelector(`[data-state-for="${id}"]`);
@@ -163,4 +225,5 @@
   if (ids.length || document.getElementById('worker')) { poll(); setInterval(poll, 5000); }
 
   paint();
+  setInterval(() => document.querySelectorAll('time.t[data-fmt="ago"]').forEach(el => { el.textContent = ago(new Date(el.dataset.utc)); }), 30000);
 })();

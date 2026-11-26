@@ -65,7 +65,58 @@ public sealed class SeleniumBot : IDisposable
 
         _log($"{_site.ControlPageLabel} ready.");
         var result = PerformAction(action, ct);
+        CollectStats();
         return result;
+    }
+
+    /// <summary>
+    /// Farming stats read at the end of the last run (JSON from <see cref="SiteConfig.StatsScript"/>),
+    /// or null when the service has none or reading them failed.
+    /// </summary>
+    public string? Stats { get; private set; }
+
+    /// <summary>
+    /// The signed-in session at the end of the last run: a Cookie header for the site and the
+    /// browser's user agent. The portal's runner reuses it for light read-only API calls
+    /// (live troop counts) between browser runs, instead of signing in again. Null when the
+    /// service has no stats API. Never written to disk by this class.
+    /// </summary>
+    public string? SessionCookieHeader { get; private set; }
+    public string? SessionUserAgent { get; private set; }
+
+    /// <summary>
+    /// Reads the farming stats while the session is signed in anyway. Best effort by design:
+    /// stats are a nice-to-have, so a failure is one log line, never a failed Start/Stop.
+    /// </summary>
+    private void CollectStats()
+    {
+        if (string.IsNullOrWhiteSpace(_site.StatsScript) || _driver == null) return;
+        try
+        {
+            var cookies = _driver.Manage().Cookies.AllCookies;
+            if (cookies.Count > 0)
+            {
+                SessionCookieHeader = string.Join("; ", cookies.Select(c => $"{c.Name}={c.Value}"));
+                SessionUserAgent = ((IJavaScriptExecutor)_driver).ExecuteScript("return navigator.userAgent") as string;
+            }
+        }
+        catch { /* only the live poller needs this; it simply waits for the next run */ }
+        try
+        {
+            _driver.Manage().Timeouts().AsynchronousJavaScript = TimeSpan.FromSeconds(45);
+            var raw = ((IJavaScriptExecutor)_driver).ExecuteAsyncScript(_site.StatsScript) as string ?? "";
+            if (raw.StartsWith("ERR ", StringComparison.Ordinal) || !raw.StartsWith('{'))
+            {
+                _log($"Stats unavailable: {OneLine(raw.StartsWith("ERR ") ? raw[4..] : "unexpected reply")}");
+                return;
+            }
+            Stats = raw;
+            _log("Farming stats read.");
+        }
+        catch (Exception ex)
+        {
+            _log($"Stats unavailable: {OneLine(ex.Message)}");
+        }
     }
 
     /// <summary>
@@ -90,6 +141,7 @@ public sealed class SeleniumBot : IDisposable
 
         var status = ReadStatus();
         _log($"Current status: {status}.");
+        CollectStats();
         return status;
     }
 

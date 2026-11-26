@@ -227,6 +227,22 @@ function state_badge(string $state, ?string $msg = null): string
 
 function service_label(string $s): string { return $s === 'rokbots' ? 'ROKBOT' : 'Auto-RoK'; }
 
+/** 55840 → "15h 30m" (the format auto-rok.pro's own Stats tab uses). */
+function duration_hm(int $seconds): string
+{
+    $h = intdiv($seconds, 3600);
+    $m = intdiv($seconds % 3600, 60);
+    return $h > 0 ? "{$h}h {$m}m" : "{$m}m";
+}
+
+/** 99159 → "99.2K", 1250000 → "1.25M"; small numbers keep their separators. */
+function compact_num(int $n): string
+{
+    if ($n >= 1_000_000) return rtrim(rtrim(number_format($n / 1_000_000, 2), '0'), '.') . 'M';
+    if ($n >= 10_000) return rtrim(rtrim(number_format($n / 1_000, 1), '0'), '.') . 'K';
+    return number_format($n);
+}
+
 function render(string $view, array $vars = []): void
 {
     extract($vars, EXTR_SKIP);

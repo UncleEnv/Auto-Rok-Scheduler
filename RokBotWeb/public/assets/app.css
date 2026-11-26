@@ -121,6 +121,108 @@ h2.owner { margin: 26px 0 10px; }
 .st-unknown { color: var(--soft); background: rgba(169, 184, 212, .08); border-color: rgba(169, 184, 212, .25); }
 @keyframes pulse { 50% { opacity: .3; } }
 
+/* ---------------------------------------------------------------- farming stats */
+.stats {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 14px;
+  --gem: #c084fc; --gem-deep: #7c3aed;
+}
+.stats.empty { display: block; padding: 10px 12px; border-radius: 12px; border: 1px dashed var(--edge); }
+.stats .tile, .stats .gemchart {
+  position: relative; overflow: hidden; padding: 10px 12px; border-radius: 12px;
+  background: linear-gradient(160deg, rgba(77, 163, 255, .10), rgba(8, 14, 28, .55) 55%);
+  border: 1px solid rgba(120, 170, 255, .16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+.stats .tl { display: flex; align-items: center; gap: 6px; font-size: .74rem; color: var(--soft); letter-spacing: .02em; }
+.stats .big { font-size: 1.45rem; font-weight: 700; line-height: 1.15; margin-top: 4px; letter-spacing: -.01em; color: #fff; font-variant-numeric: tabular-nums; }
+.stats .sub { font-size: .75rem; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stats .meter { height: 4px; border-radius: 99px; background: rgba(120, 170, 255, .14); margin-top: 7px; overflow: hidden; }
+.stats .meter i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #2f7fe0, var(--cyan)); box-shadow: 0 0 10px rgba(103, 212, 255, .6); }
+.stats .tile:nth-child(2) .big { background: linear-gradient(180deg, #fff, #e9d5ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+.stats .gemchart { grid-column: 1 / -1; padding-bottom: 6px; }
+.gemchart .bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; height: 74px; margin-top: 6px; }
+.gemchart .col { display: grid; grid-template-rows: 14px 1fr 14px; justify-items: center; min-width: 0; }
+.gemchart .v { font-size: .66rem; color: var(--soft); font-variant-numeric: tabular-nums; }
+.gemchart .b { width: 100%; max-width: 26px; display: flex; align-items: flex-end; border-radius: 6px 6px 3px 3px; background: rgba(192, 132, 252, .06); }
+.gemchart .b i { display: block; width: 100%; border-radius: 6px 6px 3px 3px; background: linear-gradient(180deg, var(--gem), var(--gem-deep)); opacity: .78; transition: height .4s ease; }
+.gemchart .col.today .b i { opacity: 1; box-shadow: 0 0 14px rgba(192, 132, 252, .55); }
+.gemchart .col.today .d { color: #e9d5ff; font-weight: 600; }
+.gemchart .d { font-size: .66rem; color: var(--muted); }
+
+.statfoot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: .75rem; color: var(--soft); padding: 0 2px; }
+.statfoot > span { display: inline-flex; align-items: center; gap: 5px; }
+.statfoot .upd { margin-left: auto; color: var(--muted); }
+
+/* ---------------------------------------------------------------- preset timing */
+.list li.timing { display: block; padding: 0 0 12px; }
+.timingform {
+  margin: 2px 0 0 12px; padding: 12px 14px; border-radius: 12px; position: relative;
+  background: linear-gradient(160deg, rgba(77, 163, 255, .10), rgba(8, 14, 28, .5) 60%);
+  border: 1px solid rgba(120, 170, 255, .18);
+}
+.timingform::before {   /* ties the block to the preset row above it */
+  content: ''; position: absolute; left: -12px; top: -10px; width: 10px; height: 26px;
+  border-left: 1px solid var(--edge-hi); border-bottom: 1px solid var(--edge-hi); border-bottom-left-radius: 8px;
+}
+.timingform .tm-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.timingform .tm-title { font-weight: 600; font-size: .9rem; color: #cfe0ff; }
+.timingform .tm-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.timingform .tm-row label { display: inline-flex; align-items: center; gap: 8px; color: var(--soft); font-size: .88rem; margin: 0; }
+.timingform input[type=number] { width: 76px; padding: 6px 8px; text-align: center; font-variant-numeric: tabular-nums; }
+.timingform .tm-event {
+  padding: 3px 10px; border-radius: 999px; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em;
+  color: #bfe0ff; background: rgba(77, 163, 255, .16); border: 1px solid var(--edge-hi);
+}
+.timingform .tm-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.timingform .tm-preview { font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- live troops */
+.troops {
+  display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 8px 12px; border-radius: 12px;
+  background: linear-gradient(90deg, rgba(52, 211, 153, .08), rgba(8, 14, 28, .5) 60%);
+  border: 1px solid rgba(120, 170, 255, .16); font-size: .8rem; min-height: 38px;
+}
+.troops .tr-title { font-weight: 600; color: #fff; flex: none; }
+.troops .tr-body { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; flex: 1; color: var(--soft); }
+.troops .tr-head b { color: #fff; font-variant-numeric: tabular-nums; }
+.troops .tr-meter { width: 38px; height: 4px; border-radius: 99px; background: rgba(120, 170, 255, .15); position: relative; overflow: hidden; }
+.troops .tr-meter::after { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--p); border-radius: inherit; background: linear-gradient(90deg, #10b981, var(--go)); box-shadow: 0 0 8px rgba(52, 211, 153, .6); }
+.troops .tr-part { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.troops .tr-part i { width: 7px; height: 7px; border-radius: 50%; background: var(--k, var(--soft)); box-shadow: 0 0 7px var(--k, transparent); }
+.troops .k-work { --k: #34d399; }
+.troops .k-out { --k: #60a5fa; }
+.troops .k-home { --k: #fbbf24; }
+.troops .k-attack, .troops .k-rally { --k: #f87171; }
+.troops .k-stand, .troops .k-reinforce { --k: #a78bfa; }
+.troops .k-recover, .troops .k-dead { --k: #94a3b8; }
+.troops .tr-age { margin-left: auto; font-size: .72rem; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
+.troops .tr-age::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--go); box-shadow: 0 0 8px var(--go); animation: pulse 1.6s infinite; }
+.troops .tr-ap { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--soft); padding-left: 10px; border-left: 1px solid rgba(120, 170, 255, .18); }
+.troops .tr-ap b { color: #fde68a; font-variant-numeric: tabular-nums; }
+.troops .tr-ap .ap-meter { width: 34px; height: 4px; border-radius: 99px; background: rgba(251, 191, 36, .14); position: relative; overflow: hidden; }
+.troops .tr-ap .ap-meter::after { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--p); border-radius: inherit; background: linear-gradient(90deg, #d97706, #fbbf24); box-shadow: 0 0 8px rgba(251, 191, 36, .55); }
+.troops .tr-ap.full b { color: #fbbf24; text-shadow: 0 0 10px rgba(251, 191, 36, .5); }
+.troops .tr-wait, .troops .tr-off { color: var(--muted); display: inline-flex; align-items: center; gap: 7px; }
+.troops .tr-wait .pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--cyan); animation: pulse 1.2s infinite; }
+
+/* Small CSS-drawn icons — no emoji fonts or hotlinked images. */
+.ico { display: inline-block; width: 11px; height: 11px; flex: none; position: relative; }
+.ico.gem { transform: rotate(45deg) scale(.82); border-radius: 2px; background: linear-gradient(135deg, #f5d0fe, var(--gem, #c084fc) 45%, #7c3aed); box-shadow: 0 0 8px rgba(192, 132, 252, .7); }
+.ico.crystal { transform: rotate(45deg) scale(.72); border-radius: 2px; background: linear-gradient(135deg, #e0f7ff, var(--cyan)); box-shadow: 0 0 7px rgba(103, 212, 255, .6); }
+.ico.clock { border-radius: 50%; border: 1.6px solid var(--cyan); box-shadow: 0 0 6px rgba(103, 212, 255, .5); }
+.ico.clock::before { content: ''; position: absolute; left: 50%; top: 2px; width: 1.4px; height: 3.5px; margin-left: -.7px; background: var(--cyan); }
+.ico.clock::after { content: ''; position: absolute; left: 50%; top: 50%; width: 3px; height: 1.4px; margin-top: -.5px; background: var(--cyan); }
+.ico.sword::before { content: '⚔'; position: absolute; inset: -3px 0 0; font-size: 12px; line-height: 1; color: #fca5a5; }
+/* Fort: a little tower with crenellations. */
+.ico.fort { width: 11px; height: 10px; margin-top: 1px; background: linear-gradient(180deg, #fdba74, #ea580c); border-radius: 1px 1px 0 0;
+  -webkit-mask: linear-gradient(#000 0 0) 0 3px / 100% 7px no-repeat, linear-gradient(90deg, #000 0 3px, transparent 3px 4px, #000 4px 7px, transparent 7px 8px, #000 8px) 0 0 / 100% 3px no-repeat;
+          mask: linear-gradient(#000 0 0) 0 3px / 100% 7px no-repeat, linear-gradient(90deg, #000 0 3px, transparent 3px 4px, #000 4px 7px, transparent 7px 8px, #000 8px) 0 0 / 100% 3px no-repeat;
+  filter: drop-shadow(0 0 4px rgba(251, 146, 60, .6)); }
+/* Lightning bolt for action points. */
+.ico.bolt { width: 9px; height: 12px; background: linear-gradient(180deg, #fde68a, #f59e0b);
+  clip-path: polygon(55% 0, 0 58%, 45% 58%, 30% 100%, 100% 38%, 55% 38%, 75% 0); filter: drop-shadow(0 0 4px rgba(251, 191, 36, .7)); }
+
 .worker { display: inline-flex; align-items: center; gap: 7px; font-size: .82rem; color: var(--soft); padding: 6px 12px; border-radius: 999px; border: 1px solid var(--edge); background: rgba(8, 14, 28, .5); }
 .worker i { width: 8px; height: 8px; border-radius: 50%; }
 .worker.ok i { background: var(--go); box-shadow: 0 0 10px var(--go); }

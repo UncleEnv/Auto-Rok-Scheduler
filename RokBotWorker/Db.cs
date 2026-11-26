@@ -53,15 +53,22 @@ public sealed class Db(string connectionString)
     /// </summary>
     public async Task<List<EntryForBot>> EntriesAsync(DateTime from, DateTime to, CancellationToken ct)
     {
+        // Events are fetched a day wider than the window: a bot's Stop/Start can sit up to
+        // 720 min before / 1440 min after the event itself (limits enforced by the site).
         const string sql = """
             SELECT e.id, bs.bot_id, e.action, e.kind, e.time_utc, e.days, e.run_at_utc,
-                   GREATEST(e.created_at, e.updated_at, bs.attached_at) AS guard
+                   GREATEST(e.created_at, e.updated_at, bs.attached_at) AS guard,
+                   COALESCE(bs.stop_before, s.event_stop_before) AS ev_before,
+                   COALESCE(bs.start_after, s.event_start_after) AS ev_after
             FROM bot_schedules bs
             JOIN bots b  ON b.id = bs.bot_id AND b.schedules_enabled = 1
             JOIN users u ON u.id = b.user_id AND u.active = 1
+            JOIN schedules s ON s.id = bs.schedule_id
             JOIN schedule_entries e ON e.schedule_id = bs.schedule_id AND e.enabled = 1
             WHERE e.kind = 'weekly'
-               OR (e.kind = 'once' AND e.run_at_utc BETWEEN @from AND @to)
+               OR (e.kind = 'once' AND e.action <> 'event' AND e.run_at_utc BETWEEN @from AND @to)
+               OR (e.kind = 'once' AND e.action = 'event'
+                   AND e.run_at_utc BETWEEN @from - INTERVAL 1 DAY AND @to + INTERVAL 1 DAY)
             """;
         await using var c = await OpenAsync(ct);
         await using var cmd = new MySqlCommand(sql, c);
@@ -71,7 +78,7 @@ public sealed class Db(string connectionString)
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct))
         {
-            list.Add(new EntryForBot(
+            var e = new EntryForBot(
                 EntryId: r.GetUInt32(0),
                 BotId: r.GetUInt32(1),
                 Action: r.GetString(2),
@@ -79,9 +86,24 @@ public sealed class Db(string connectionString)
                 TimeUtc: r.IsDBNull(4) ? null : r.GetTimeSpan(4),
                 Days: r.GetByte(5),
                 RunAtUtc: r.IsDBNull(6) ? null : r.GetDateTime(6),
-                Guard: r.GetDateTime(7)));
+                Guard: r.GetDateTime(7));
+            if (e.Action == "event") list.AddRange(Expand(e, r.GetInt32(8), r.GetInt32(9)));
+            else list.Add(e);
         }
         return list;
+    }
+
+    /// <summary>
+    /// A preset event as one bot follows it: a Stop <paramref name="before"/> minutes before
+    /// and a Start <paramref name="after"/> minutes after the event. Both keep the event's
+    /// entry id — the two moments differ, so the `fired` table still tells them apart.
+    /// Same rule as event_pair() in RokBotWeb/src/schedule.php.
+    /// </summary>
+    public static IEnumerable<EntryForBot> Expand(EntryForBot ev, int before, int after)
+    {
+        if (ev.RunAtUtc is not { } at) yield break;
+        yield return ev with { Action = "stop", RunAtUtc = at.AddMinutes(-before) };
+        yield return ev with { Action = "start", RunAtUtc = at.AddMinutes(after) };
     }
 
     /// <summary>Records a slot as fired. False when it already was (another tick, a restart).</summary>
@@ -181,6 +203,62 @@ public sealed class Db(string connectionString)
             "UPDATE bots SET state='error', state_message=@m, state_at=UTC_TIMESTAMP() WHERE id=@b",
             p => { p.AddWithValue("@b", j.BotId); p.AddWithValue("@m", Trunc(message, 255)); });
     }
+
+    // ---------------------------------------------------------------- stats
+
+    public Task SaveStatsAsync(uint botId, string json) => ExecAsync(
+        "UPDATE bots SET stats_json=@j, stats_at=UTC_TIMESTAMP() WHERE id=@b",
+        p => { p.AddWithValue("@b", botId); p.AddWithValue("@j", json); });
+
+    /// <summary>
+    /// Queues a read-only status check (source 'auto') for each auto-rok bot whose stats are
+    /// older than <paramref name="minutes"/>, so cards stay current between schedule slots.
+    /// Never for a bot in error (no hourly failed sign-ins on a wrong password), with
+    /// schedules paused, of a disabled member, or with any job queued, running or recent.
+    /// </summary>
+    public Task<int> QueueStatsRefreshAsync(int minutes, CancellationToken ct) => ExecAsync("""
+        INSERT INTO jobs (bot_id, action, source, due_at, status, created_at)
+        SELECT b.id, 'status', 'auto', UTC_TIMESTAMP(), 'queued', UTC_TIMESTAMP()
+        FROM bots b JOIN users u ON u.id = b.user_id AND u.active = 1
+        WHERE b.service = 'autorok' AND b.state <> 'error' AND b.schedules_enabled = 1
+          AND (b.stats_at IS NULL OR b.stats_at < UTC_TIMESTAMP() - INTERVAL @m MINUTE)
+          AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.bot_id = b.id
+                          AND (j.status IN ('queued','running') OR j.created_at > UTC_TIMESTAMP() - INTERVAL @m MINUTE))
+        """, p => p.AddWithValue("@m", minutes), ct);
+
+    // ----------------------------------------------------------------- live
+
+    public Task SaveLiveAsync(uint botId, string json) => ExecAsync(
+        "UPDATE bots SET live_json=@j, live_at=UTC_TIMESTAMP() WHERE id=@b",
+        p => { p.AddWithValue("@b", botId); p.AddWithValue("@j", json); });
+
+    /// <summary>auto-rok bots the portal showed someone in the last <paramref name="minutes"/>.</summary>
+    public async Task<List<uint>> WatchedAutoRokBotsAsync(int minutes, CancellationToken ct)
+    {
+        await using var c = await OpenAsync(ct);
+        await using var cmd = new MySqlCommand("""
+            SELECT b.id FROM bots b JOIN users u ON u.id = b.user_id AND u.active = 1
+            WHERE b.service = 'autorok' AND b.viewed_at > UTC_TIMESTAMP() - INTERVAL @m MINUTE
+            """, c);
+        cmd.Parameters.AddWithValue("@m", minutes);
+        var ids = new List<uint>();
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct)) ids.Add(r.GetUInt32(0));
+        return ids;
+    }
+
+    /// <summary>
+    /// Someone is watching a bot the poller has no session for: queue one read-only check to
+    /// sign in — unless the bot is in error, or has any job queued, running or in the last
+    /// 10 minutes. True when a job was queued.
+    /// </summary>
+    public async Task<bool> QueueLiveBootstrapAsync(uint botId, CancellationToken ct) => await ExecAsync("""
+        INSERT INTO jobs (bot_id, action, source, due_at, status, created_at)
+        SELECT b.id, 'status', 'auto', UTC_TIMESTAMP(), 'queued', UTC_TIMESTAMP()
+        FROM bots b WHERE b.id = @b AND b.state <> 'error'
+          AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.bot_id = b.id
+                          AND (j.status IN ('queued','running') OR j.created_at > UTC_TIMESTAMP() - INTERVAL 10 MINUTE))
+        """, p => p.AddWithValue("@b", botId), ct) == 1;
 
     // ------------------------------------------------------------------ log
 

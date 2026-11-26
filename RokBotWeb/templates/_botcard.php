@@ -20,6 +20,8 @@
     <?php endforeach; ?>
   </div>
 
+  <?php include __DIR__ . '/_stats.php'; ?>
+
   <div class="kv">
     <span>Schedules</span>
     <span>
@@ -39,8 +41,8 @@
     <span>Last</span>
     <span>
       <?php if ($j = $b['last_job']): ?>
-        <?= ucfirst($j['action']) ?> · <span class="job-<?= h($j['status']) ?>"><?= h($j['status']) ?></span> · <?= t($j['finished_at'] ?? $j['created_at']) ?>
-      <?php else: ?><span class="muted">no runs yet</span><?php endif; ?>
+        <span class="act <?= h($j['action']) ?>"><?= ucfirst($j['action']) ?></span> <span class="job-<?= h($j['status']) ?>"><?= h($j['status']) ?></span> · <?= t($j['finished_at'] ?? $j['created_at']) ?>
+      <?php else: ?><span class="muted">no start/stop yet</span><?php endif; ?>
     </span>
   </div>
 </article>

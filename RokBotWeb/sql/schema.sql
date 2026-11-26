@@ -124,6 +124,53 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   INDEX ix_la (ip, ts)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ---- Migrations (idempotent; bin/setup.php runs this whole file every time) ----
+
+-- v2: farming stats per bot (JSON from SiteConfig.StatsScript, written by the worker),
+-- and 'auto' jobs = the worker's own periodic read-only refresh of those stats.
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS stats_json MEDIUMTEXT NULL;
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS stats_at DATETIME NULL;
+ALTER TABLE jobs MODIFY COLUMN source ENUM('manual','schedule','auto') NOT NULL;
+
+-- v3: live troop counts (worker, ~1/min, only while someone views the bot) and the
+-- "someone is viewing" signal the portal's status poll sets.
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS live_json TEXT NULL;
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS live_at DATETIME NULL;
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS viewed_at DATETIME NULL;
+
+-- v4: preset *events*. A kingdom preset stores the event moments themselves
+-- (action 'event', kind 'once', run_at_utc = the event), and every bot following it turns
+-- each one into a Stop `stop_before` minutes before and a Start `start_after` minutes
+-- after the event. The preset holds the defaults; a bot may override either
+-- (bot_schedules, NULL = preset default). Changing a bot's numbers also moves attached_at,
+-- which is the worker's "nothing before this fires" guard — so an edit never fires a slot.
+ALTER TABLE schedule_entries MODIFY COLUMN action ENUM('start','stop','event') NOT NULL;
+ALTER TABLE schedules ADD COLUMN IF NOT EXISTS event_stop_before SMALLINT NOT NULL DEFAULT 45;
+ALTER TABLE schedules ADD COLUMN IF NOT EXISTS event_start_after SMALLINT NOT NULL DEFAULT 140;
+ALTER TABLE bot_schedules ADD COLUMN IF NOT EXISTS stop_before SMALLINT NULL;
+ALTER TABLE bot_schedules ADD COLUMN IF NOT EXISTS start_after SMALLINT NULL;
+
+-- v5: API tokens for the read-only JSON API under /api/v1 (Warhorn reads the Stop/Start
+-- moments from it). A member creates them on the Account page and sees each token once:
+-- only its SHA-256 (hex) is stored, plus the first characters for recognising it in the
+-- list. Revoking deletes the row. rate_window_at / rate_count are a fixed 10-minute
+-- request window per token (src/api.php). A disabled member's tokens are refused; deleting
+-- the member deletes them.
+CREATE TABLE IF NOT EXISTS api_tokens (
+  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id         INT UNSIGNED NOT NULL,
+  name            VARCHAR(100) NOT NULL,
+  token_hash      CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,   -- hex SHA-256 of the whole token
+  token_prefix    VARCHAR(16)  NOT NULL,                  -- 'rbp_' + first 6 characters
+  created_at      DATETIME     NOT NULL,
+  last_used_at    DATETIME     NULL,                      -- refreshed at most once a minute
+  rate_window_at  DATETIME     NULL,
+  rate_count      INT UNSIGNED NOT NULL DEFAULT 0,
+  UNIQUE KEY ux_tok_hash (token_hash),
+  INDEX ix_tok_user (user_id),
+  CONSTRAINT fk_tok_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Key/value: schema_version, worker_heartbeat (UTC 'Y-m-d H:i:s'), worker_version.
 CREATE TABLE IF NOT EXISTS meta (
   k  VARCHAR(64) PRIMARY KEY,

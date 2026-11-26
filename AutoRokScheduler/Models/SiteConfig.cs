@@ -127,6 +127,56 @@ public sealed class SiteConfig
     /// </summary>
     public string NoticeCss { get; set; } = "[data-sonner-toast]";
 
+    // ---- Farming stats ----
+    /// <summary>
+    /// JavaScript run with ExecuteAsyncScript in the signed-in page after every run, returning
+    /// a JSON string of the login's farming stats (or "ERR …"). Blank = the service has none.
+    ///
+    /// auto-rok.pro: calls the site's own API exactly as its Stats tab does — POST /api/call
+    /// with {m, a} and the `X-Rok: 1` header its client sends — so the numbers are raw values,
+    /// not page text in whatever language the site picked. Per game tab (from `Devices`):
+    /// `TabStats` over the last 24 h gives `mail.active` (seconds active of seconds) and
+    /// `mail.gathered` (res_type 5 = gems: amount, bonus, nodes) plus barbarian kills; over
+    /// 7 days its `mail.gems` [[unix, n], …] buckets are summed per hour for a per-day chart,
+    /// which the portal groups into each viewer's own local days.
+    /// </summary>
+    public string StatsScript { get; set; } = AutoRokStatsScript;
+
+    private const string AutoRokStatsScript = """
+        const done = arguments[arguments.length - 1];
+        (async () => {
+          const call = async (m, a) => {
+            const r = await fetch('/api/call', { method: 'POST', credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json', 'X-Rok': '1', 'X-Rok-Lang': 'en' },
+              body: JSON.stringify({ m, a }) });
+            if (!r.ok) throw new Error(m + ' HTTP ' + r.status);
+            const j = await r.json();
+            if (j && typeof j.e === 'string' && j.e) throw new Error(m + ': ' + j.e);
+            return j ? j.r : null;
+          };
+          const now = Math.floor(Date.now() / 1000);
+          const tabs = [];
+          for (const d of (await call('Devices', [])) || []) {
+            const day = (await call('TabStats', [d.id, '', now - 86400, now])) || {};
+            const week = (await call('TabStats', [d.id, '', now - 7 * 86400, now])) || {};
+            const mail = day.mail || {};
+            const gem = (mail.gathered || []).find(x => x.res_type === 5) || {};
+            const hourly = {};
+            for (const [ts, n] of ((week.mail || {}).gems || [])) { const h = ts - ts % 3600; hourly[h] = (hourly[h] || 0) + n; }
+            tabs.push({
+              id: d.id, name: (d.char && d.char.name) || (d.gov && d.gov.name) || '', tag: (d.char && d.char.tag) || '',
+              state: d.state || '', auto: !!d.auto,
+              day: { active: (mail.active || {}).seconds || 0, of: (mail.active || {}).of_seconds || 0,
+                     gems: gem.amount || 0, bonus: gem.bonus || 0, nodes: gem.nodes || 0,
+                     barbs: (mail.barb || {}).kills || 0, crystal: ((mail.barb || {}).summary || {}).crystal || 0,
+                     forts: (mail.rally || {}).kills || 0, rallies: (mail.rally || {}).rallies || 0 },
+              gems: Object.keys(hourly).map(h => [Number(h), hourly[h]]),
+            });
+          }
+          return JSON.stringify({ at: now, tabs });
+        })().then(done, e => done('ERR ' + ((e && e.message) || e)));
+        """;
+
     // ---- Waits ----
     public int RenderWaitSeconds { get; set; } = 25;   // SPA render / element appearance
     public int ShortWaitSeconds { get; set; } = 6;     // "is the prompt here?" style checks
@@ -140,16 +190,16 @@ public sealed class SiteConfig
     /// config.json, which also deletes the user's accounts and schedules.
     ///
     /// 1 = the move from auto-rok.com to auto-rok.pro (Nov 2026), which made every stored
-    /// selector wrong at once.
+    /// selector wrong at once. 2 = <see cref="StatsScript"/> added. 3 = forts in the stats.
     /// </summary>
-    public const int AutoRokRevision = 1;
+    public const int AutoRokRevision = 3;
 
     /// <summary>
     /// Bump this whenever <see cref="ForRokBots"/> changes — or an initialiser it inherits
     /// does. <see cref="Services.Storage"/> replaces a stored ROKBOT config older than this
     /// on load, for the same reason as <see cref="AutoRokRevision"/>.
     /// </summary>
-    public const int RokBotsRevision = 7;
+    public const int RokBotsRevision = 8;
 
     /// <summary>auto-rok.pro — the property initialisers above, verified against the live site.</summary>
     public static SiteConfig ForAutoRok() => new();
@@ -213,6 +263,8 @@ public sealed class SiteConfig
 
         // Not yet looked at on this site.
         NoticeCss = "",
+        // Stats are only built for auto-rok.pro so far.
+        StatsScript = "",
     };
 
     // Pieces of the ROKBOT row XPaths, kept apart so the two only differ by the text test.

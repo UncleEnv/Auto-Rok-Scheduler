@@ -1,6 +1,11 @@
 <?php /** @var array $s @var array $entries @var ?array $owner @var array $followers @var bool $canEdit @var array $attachBots */
 $weekly = array_filter($entries, fn($e) => $e['kind'] === 'weekly');
-$once = array_filter($entries, fn($e) => $e['kind'] === 'once');
+$once = array_filter($entries, fn($e) => $e['kind'] === 'once' && $e['action'] !== 'event');
+$events = array_filter($entries, fn($e) => $e['action'] === 'event');
+$evBefore = (int)($s['event_stop_before'] ?? 45);
+$evAfter = (int)($s['event_start_after'] ?? 140);
+// An event stays listed until its default restart has passed.
+$upcomingEvents = array_filter($events, fn($e) => strtotime($e['run_at_utc'] . ' UTC') + $evAfter * 60 > time());
 $upcomingOnce = array_filter($once, fn($e) => $e['run_at_utc'] > now_utc());
 $pastOnce = count($once) - count($upcomingOnce);
 ?>
@@ -70,16 +75,14 @@ $pastOnce = count($once) - count($upcomingOnce);
 <?php if ($canEdit && $s['is_preset']): ?>
 <section class="panel glass">
   <h2>Build from event times</h2>
-  <p class="muted">Paste a kingdom's published event times (UTC), one date per line: <code>26/11 02:00 11:15 22:15</code>. For every time, the bot <b>stops</b> some minutes before it and <b>starts</b> again a while after that stop.</p>
+  <p class="muted">Paste a kingdom's published event times (UTC), one date per line: <code>26/11 02:00 11:15 22:15</code>. Every time becomes an event: a following bot <b>stops</b> before it and <b>starts</b> again after it — by default <?= minutes_label($evBefore) ?> before and <?= minutes_label($evAfter) ?> after (set under Details); each bot can change its own numbers on its page.</p>
   <form method="post" action="/schedules/<?= (int)$s['id'] ?>/generate" class="form">
     <?= csrf_field() ?>
     <textarea name="lines" rows="6" placeholder="26/11 02:00 11:15 22:15&#10;27/11 07:30 16:45 -" required></textarea>
     <div class="row">
       <label>Year of first line<input type="number" name="year" value="<?= gmdate('Y') ?>" min="2024" max="2100"></label>
-      <label>Stop, minutes before<input type="number" name="stop_before" value="45" min="0" max="1440"></label>
-      <label>Start, minutes after the stop<input type="number" name="restart_after" value="140" min="1" max="2880"></label>
     </div>
-    <label class="check"><input type="checkbox" name="replace" value="1"> Replace this preset's existing dated times</label>
+    <label class="check"><input type="checkbox" name="replace" value="1"> Replace this preset's existing events</label>
     <button class="primary">Build</button>
   </form>
 </section>
@@ -96,6 +99,24 @@ $pastOnce = count($once) - count($upcomingOnce);
         <td><span class="wk" data-time="<?= h($e['time_utc']) ?>" data-days="<?= (int)$e['days'] ?>"><?= substr($e['time_utc'], 0, 5) ?> UTC</span></td>
         <td><span class="wkdays" data-time="<?= h($e['time_utc']) ?>" data-days="<?= (int)$e['days'] ?>"><?= h(days_label((int)$e['days'])) ?></span></td>
         <td class="muted"><?= h($e['note']) ?></td>
+        <?php if ($canEdit): ?><td class="row end"><?php include __DIR__ . '/_entrybtns.php'; ?></td><?php endif; ?>
+      </tr>
+    <?php endforeach; ?>
+  </table>
+</section>
+<?php endif; ?>
+
+<?php if ($events): ?>
+<section class="panel glass">
+  <h2>Events <span class="muted small"><?= count($upcomingEvents) ?> upcoming<?= count($events) - count($upcomingEvents) ? ' · ' . (count($events) - count($upcomingEvents)) . ' past (hidden)' : '' ?></span></h2>
+  <p class="muted small">Stop and start shown with this preset's defaults (<?= minutes_label($evBefore) ?> before, <?= minutes_label($evAfter) ?> after). A bot with its own numbers moves accordingly.</p>
+  <table class="tbl dated">
+    <tr><th>Event</th><th>Stop</th><th>Start</th><?php if ($canEdit): ?><th></th><?php endif; ?></tr>
+    <?php foreach ($upcomingEvents as $e): [$stop, $start] = event_pair($e['run_at_utc'], $evBefore, $evAfter); ?>
+      <tr class="<?= $e['enabled'] ? '' : 'off' ?>">
+        <td><b><?= t($e['run_at_utc'], 'long') ?></b></td>
+        <td><span class="act stop">Stop</span> <?= t($stop['at']->format('Y-m-d H:i:s'), 'time') ?></td>
+        <td><span class="act start">Start</span> <?= t($start['at']->format('Y-m-d H:i:s'), 'datetime') ?></td>
         <?php if ($canEdit): ?><td class="row end"><?php include __DIR__ . '/_entrybtns.php'; ?></td><?php endif; ?>
       </tr>
     <?php endforeach; ?>
@@ -128,7 +149,13 @@ $pastOnce = count($once) - count($upcomingOnce);
   <form method="post" action="/schedules/save" class="form">
     <?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$s['id'] ?>">
     <label>Name<input name="name" required maxlength="120" value="<?= h($s['name']) ?>"></label>
-    <?php if ($s['is_preset']): ?><label>Kingdom<input name="kingdom" maxlength="32" value="<?= h($s['kingdom']) ?>"></label><?php endif; ?>
+    <?php if ($s['is_preset']): ?><label>Kingdom<input name="kingdom" maxlength="32" value="<?= h($s['kingdom']) ?>"></label>
+      <div class="row">
+        <label>Default stop: minutes before each event<input type="number" name="event_stop_before" min="0" max="720" value="<?= $evBefore ?>"></label>
+        <label>Default start: minutes after each event<input type="number" name="event_start_after" min="1" max="1440" value="<?= $evAfter ?>"></label>
+      </div>
+      <p class="muted small">Bots that set their own numbers keep them; all others move to the new defaults (times already past are not run).</p>
+    <?php endif; ?>
     <label>Description<textarea name="description" rows="2"><?= h($s['description']) ?></textarea></label>
     <button class="primary">Save</button>
   </form>

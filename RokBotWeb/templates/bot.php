@@ -27,6 +27,7 @@
         </form>
       <?php endforeach; ?>
     </div>
+    <?php $b = $bot; include __DIR__ . '/_stats.php'; ?>
     <form method="post" action="/bots/<?= (int)$bot['id'] ?>/pause" class="pausebar">
       <?= csrf_field() ?>
       <?php if ($bot['schedules_enabled']): ?>
@@ -49,6 +50,35 @@
             <?= csrf_field() ?><input type="hidden" name="schedule_id" value="<?= (int)$s['id'] ?>"><button class="ghost sm">Remove</button>
           </form>
         </li>
+        <?php if ($s['is_preset'] && $s['events'] > 0):
+          $defB = (int)$s['event_stop_before']; $defA = (int)$s['event_start_after'];
+          $tb = $s['stop_before'] !== null ? (int)$s['stop_before'] : null;
+          $ta = $s['start_after'] !== null ? (int)$s['start_after'] : null;
+          $custom = $tb !== null || $ta !== null; ?>
+          <li class="timing">
+            <form method="post" action="/bots/<?= (int)$bot['id'] ?>/timing" class="timingform" data-def-before="<?= $defB ?>" data-def-after="<?= $defA ?>" data-next-event="<?= $s['next_event'] ? gmdate('Y-m-d\TH:i:s\Z', strtotime($s['next_event'] . ' UTC')) : '' ?>">
+              <?= csrf_field() ?><input type="hidden" name="schedule_id" value="<?= (int)$s['id'] ?>">
+              <div class="tm-head">
+                <span class="tm-title">Timing around each event</span>
+                <?= $custom ? '<span class="chip warn">custom</span>' : '<span class="chip">preset default</span>' ?>
+              </div>
+              <div class="tm-row">
+                <label><span class="act stop">Stop</span>
+                  <input type="number" name="stop_before" min="0" max="720" step="1" value="<?= $tb ?? $defB ?>" aria-label="Stop, minutes before each event"> <span>min before</span></label>
+                <span class="tm-event">event</span>
+                <label><span class="act start">Start</span>
+                  <input type="number" name="start_after" min="1" max="1440" step="1" value="<?= $ta ?? $defA ?>" aria-label="Start, minutes after each event"> <span>min after</span></label>
+              </div>
+              <div class="tm-foot">
+                <span class="tm-preview muted small"></span>
+                <span class="row">
+                  <?php if ($custom): ?><button class="ghost sm" name="reset" value="1" title="Back to <?= $defB ?> / <?= $defA ?> minutes">Reset</button><?php endif; ?>
+                  <button class="primary sm">Save timing</button>
+                </span>
+              </div>
+            </form>
+          </li>
+        <?php endif; ?>
       <?php endforeach; ?>
     </ul>
     <?php if ($available): ?>
@@ -85,7 +115,7 @@
         <tr>
           <td><?= t($j['created_at']) ?></td>
           <td><?= ucfirst($j['action']) ?></td>
-          <td class="muted"><?= $j['source'] === 'schedule' ? 'schedule' : h($j['who'] ?? 'manual') ?></td>
+          <td class="muted"><?= match ($j['source']) { 'schedule' => 'schedule', 'auto' => 'stats refresh', default => h($j['who'] ?? 'manual') } ?></td>
           <td><span class="job-<?= h($j['status']) ?>"><?= h($j['status']) ?></span><?= $j['result_state'] ? ' → ' . h($j['result_state']) : '' ?>
             <?php if ($j['message']): ?><div class="muted small"><?= h($j['message']) ?></div><?php endif; ?></td>
         </tr>
