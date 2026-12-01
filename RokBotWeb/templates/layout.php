@@ -24,7 +24,7 @@ $nav = function (string $href, string $label) use ($path): string {
   <button type="button" class="navtoggle ghost sm" id="navtoggle" aria-label="Menu" aria-expanded="false" aria-controls="mainnav">☰</button>
   <nav id="mainnav">
     <?= $nav('/', 'My bots') ?>
-    <?php if ((string)(config()['warhorn_data']['url'] ?? '') !== ''): /* hidden until the Warhorn data service is set up on this server */ ?><?= $nav('/stats', 'Statistics') ?><?php endif; ?>
+    <?php if ((string)(config()['warhorn_data']['url'] ?? '') !== ''): /* hidden until the Warhorn data service is set up on this server */ ?><?= $nav('/stats', 'Statistics') ?><?= $nav('/map', 'Map') ?><?php endif; ?>
     <?= $nav('/schedules', 'Schedules') ?>
     <?php if (is_admin($user)): ?>
       <span class="sep"></span>

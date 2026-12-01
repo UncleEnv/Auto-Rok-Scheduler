@@ -636,6 +636,13 @@ function warhorn_status(int $agentId, string $emu): void
     warhorn_watch([$agentId]);
     $c = row("SELECT id, state, result_json FROM agent_commands WHERE agent_id = ? AND emu_key = ? AND cmd = 'screenshot' ORDER BY id DESC LIMIT 1", [$agentId, $emu]);
     $res = $c ? json_decode((string)$c['result_json'], true) : null;
+    $dc = row("SELECT id, state, result_json FROM agent_commands WHERE agent_id = ? AND emu_key = ? AND cmd = 'detect_characters' ORDER BY id DESC LIMIT 1", [$agentId, $emu]);
+    $dres = $dc ? json_decode((string)$dc['result_json'], true) : null;
+    $detected = null;
+    if (isset($_GET['det']) && ($cn = (string)($w['bot']['config'] ?? '')) !== '' && ($crow = wh_config_row($agentId, $cn)) && $crow['detected_json']) {
+        $dj = json_decode((string)$crow['detected_json'], true);
+        $detected = is_array($dj) ? $dj : null;   // only while a scan runs: the page polls with ?det=1
+    }
     header('Cache-Control: no-store');
     json_out([
         'online' => $w['online'],
@@ -650,6 +657,8 @@ function warhorn_status(int $agentId, string $emu): void
                               'lastActivity' => $w['bot']['lastActivity'] ?? null, 'activity' => $w['bot']['activity'] ?? [],
                               'marchesOut' => $w['bot']['marchesOut'] ?? null, 'marchesTotal' => $w['bot']['marchesTotal'] ?? null, 'allHomeAt' => $w['bot']['allHomeAt'] ?? null] : null,
         'cmd' => $c ? ['id' => (int)$c['id'], 'state' => $c['state'], 'message' => is_array($res) ? ($res['message'] ?? null) : null] : null,
+        'detectCmd' => $dc ? ['id' => (int)$dc['id'], 'state' => $dc['state'], 'ok' => is_array($dres) ? !empty($dres['ok']) : null] : null,
+        'detected' => $detected,
     ]);
 }
 
@@ -686,20 +695,26 @@ function do_warhorn_cmd(int $agentId, string $emu): void
     if (!in_array($cmd, AGENT_USER_COMMANDS, true)) $fail(400, 'Unknown command.');
     if (!row('SELECT 1 AS x FROM agent_emulators WHERE agent_id = ? AND emu_key = ?', [$agentId, $emu])) $fail(404, 'That emulator is not reported by this server (any more).');
     $args = [];
+    $bot0 = warhorn_tiles(null, $agentId, $emu)[0]['bot'] ?? null;
     if ($cmd === 'city_run') {
         $known = array_keys(WH_CITY_TASKS);
         $cfgRow = ($c = (string)(warhorn_tiles(null, $agentId, $emu)[0]['bot']['config'] ?? '')) !== '' ? wh_config_row($agentId, $c) : null;
         $st = $cfgRow ? json_decode((string)$cfgRow['settings_json'], true) : null;
         if (is_array($st['city_management']['tasks'] ?? null)) $known = array_merge($known, array_map('strval', array_keys($st['city_management']['tasks'])));
+        $known = array_values(array_filter($known, fn($k) => preg_match(WH_KEY_RE, (string)$k) === 1));
         $tasks = $_POST['tasks'] ?? [];
         $tasks = is_array($tasks) ? array_values(array_unique(array_filter($tasks, fn($x) => is_string($x) && in_array($x, $known, true)))) : [];
         if (!$tasks) $fail(400, 'Pick at least one city task to run.');
         $args = ['tasks' => $tasks];
+        if (in_array((string)($bot0['state'] ?? ''), ['stopping', 'stopping_after_round'], true)) $fail(409, 'The bot is stopping - try again in a moment.');
     }
+    if ($cmd === 'detect_characters' && warhorn_busy($bot0)) $fail(409, 'Stop the bot first - characters can only be detected while it is stopped.');
     [$id, $err] = warhorn_queue($agent, $emu, $cmd, (int)$u['id'], $args);
     if ($err !== null) $fail(409, $err);
     warhorn_watch([$agentId]);
     if ($json) json_out(['ok' => true, 'id' => $id]);
+    if ($cmd === 'city_run') { flash('success', 'City run started: ' . count($args['tasks']) . ' task' . (count($args['tasks']) === 1 ? '' : 's')); back("/warhorn/$agentId/$emu"); }
+    if ($cmd === 'detect_characters') { flash('success', 'Detecting characters…'); back("/warhorn/$agentId/$emu"); }
     $label = ['start' => 'Start', 'stop' => 'Stop now', 'stop_after_round' => 'Stop after round', 'city_run' => 'City run',
               'screenshot' => 'Screenshot', 'detect_characters' => 'Detect characters'][$cmd];
     flash('success', "$label queued for the server - it picks it up within a few seconds.");

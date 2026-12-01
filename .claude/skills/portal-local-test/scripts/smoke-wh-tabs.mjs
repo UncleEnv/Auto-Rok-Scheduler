@@ -322,7 +322,7 @@ else {
     check('phone: the tab row scrolls inside the card (wider than its box), nothing else sticks out', lay.tabsScroll > lay.tabsClient && lay.over.length === 0, JSON.stringify(lay));
     check('phone: the Marches card is as wide as the other cards', lay.cards.length === 1 || Math.max(...lay.cards) - Math.min(...lay.cards) <= 1, JSON.stringify(lay.cards));
     await shot('tabs_phone.png');
-    const realErrors = errors.filter((e) => !/502 \(Bad Gateway\).*\/characters/.test(e) && !/404 \(Not Found\).*\/avatar/.test(e));   // the deliberate data-service-down and refused-image steps
+    const realErrors = errors.filter((e) => !/502 \(Bad Gateway\).*\/characters/.test(e) && !/404 \(Not Found\).*\/avatar/.test(e) && !/404 \(Not Found\).*\/d\/governors\/.*\/bag/.test(e));   // (the stubbed characters have no bag in the data service) the deliberate data-service-down and refused-image steps
     check('no console errors / exceptions (besides the deliberate 502 of the data-service-down step)', realErrors.length === 0, realErrors.join(' | '));
     cdp.ws.close();
   }

@@ -47,6 +47,7 @@ function dispatch(string $method, string $path): void
         ['POST', '#^/account/servers/(\d+)/rename$#',  'do_agent_rename'],
     ];
     if ($path === '/stats' || str_starts_with($path, '/wh/')) { wh_data_dispatch($method, $path); return; }   // Statistics page + data proxy: src/warhorn_data.php
+    if ($path === '/map') { wh_data_dispatch($method, $path); return; }   // Map page (Phase C 2b): src/warhorn_map.php
     if (str_starts_with($path, '/warhorn/')) { warhorn_dispatch($method, $path); return; }   // string emulator key: src/warhorn.php
     foreach ($routes as [$m, $re, $fn]) {
         if ($m === $method && preg_match($re, $path, $mm)) {

@@ -1,0 +1,68 @@
+/* RoK Bot Portal - Map page (Phase C batch 2b, 2026-12-01; templates/map.php + wh-map.js). Namespaced .whm / .whm-*; reuses the portal
+   variables. Phones: one column, the map is as wide as the content, controls wrap, nothing wider than the screen. */
+.whm { min-width: 0; max-width: 100%; }
+.whm, .whm * { min-width: 0; }
+.whm .tnum { font-variant-numeric: tabular-nums; }
+.whm .small { font-size: .8rem; }
+.whm-controls { margin-bottom: 12px; padding: 12px 16px; }
+.whm-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.whm-ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 100%; }
+.whm-lbl { font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.whm select { max-width: 100%; width: auto; padding: 6px 10px; }
+.whm-seg { display: inline-flex; flex-wrap: wrap; padding: 3px; gap: 3px; border-radius: 11px; background: rgba(6, 12, 26, .6); border: 1px solid var(--edge); max-width: 100%; }
+.whm-seg button { padding: 4px 11px; border-radius: 8px; border: 0; background: transparent; box-shadow: none; color: var(--soft); font-weight: 600; font-size: .84rem; gap: 6px; }
+.whm-seg button:hover { color: #fff; box-shadow: none; background: rgba(77, 163, 255, .12); }
+.whm-seg button[aria-pressed='true'] { background: linear-gradient(180deg, rgba(77, 163, 255, .38), rgba(77, 163, 255, .16)); color: #fff; box-shadow: inset 0 0 0 1px var(--edge-hi); }
+.whm-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--c, #ccc); box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
+.whm-dot.gems { --c: #ea3a55; border-radius: 2px; transform: rotate(45deg) scale(.85); }
+.whm-dot.food { --c: #ecc35c; } .whm-dot.wood { --c: #bf8550; } .whm-dot.stone { --c: #96a3b6; } .whm-dot.gold { --c: #ffd23f; }
+.whm-chip { display: inline-flex; align-items: center; padding: 1px 9px; border-radius: 999px; font-size: .76rem; color: var(--soft); border: 1px solid var(--edge); background: rgba(255, 255, 255, .04); }
+.whm-chip.good, .whm-chip.live { color: var(--go); border-color: rgba(52, 211, 153, .4); background: rgba(52, 211, 153, .1); }
+.whm-chip.warn { color: var(--warn); border-color: rgba(251, 191, 36, .4); background: rgba(251, 191, 36, .08); }
+.whm-note { margin-bottom: 12px; padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(103, 212, 255, .3); background: rgba(103, 212, 255, .07); color: var(--soft); font-size: .9rem; }
+.whm-note.err { border-color: rgba(248, 113, 113, .45); background: rgba(248, 113, 113, .08); color: #ffc9c9; }
+
+.whm-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
+.whm-stage { padding: 10px; min-width: 0; }
+.whm-wrap { position: relative; width: 100%; height: clamp(380px, 70vh, 780px); border-radius: 12px; overflow: hidden; border: 1px solid var(--edge); background: #0a1224; }
+.whm-wrap canvas { display: block; touch-action: none; outline: none; user-select: none; -webkit-user-select: none; }
+.whm-wrap canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--edge-hi); }
+.whm-zoom { position: absolute; right: 10px; top: 10px; display: grid; gap: 6px; }
+.whm-zoom button { width: 38px; padding: 6px 0; text-align: center; background: rgba(10, 18, 36, .8); }
+.whm-coord { padding: 8px 4px 0; font-size: .8rem; font-variant-numeric: tabular-nums; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.whm-tip { position: absolute; z-index: 5; max-width: min(300px, calc(100% - 8px)); padding: 10px 12px; border-radius: 12px; font-size: .84rem; line-height: 1.45; pointer-events: none;
+  background: linear-gradient(180deg, rgba(24, 38, 72, .96), rgba(10, 18, 38, .97)); border: 1px solid var(--edge-hi); box-shadow: var(--shadow); overflow-wrap: anywhere; }
+.whm-tip.pinned { pointer-events: auto; padding-right: 36px; }
+.whm-tipx { position: absolute; right: 4px; top: 4px; width: 28px; padding: 0; text-align: center; }
+.whm-tip .muted { color: var(--muted); }
+.whm-st.free { color: var(--go); } .whm-st.occupied { color: var(--warn); } .whm-st.gone { color: var(--muted); }
+
+.whm-side { min-width: 0; }
+.whm-sidehead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.whm-sidehead h2 { margin: 0 0 .3em; }
+.whm-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
+.whm-stats > div { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--edge); background: rgba(255, 255, 255, .03); }
+.whm-stats dt { font-size: .64rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.whm-stats dd { margin: 2px 0 0; font-size: 1.25rem; font-weight: 700; }
+.whm-p { margin: 6px 0 10px; }
+.whm-field { display: grid; gap: 4px; margin-bottom: 10px; }
+.whm-field select { width: 100%; }
+.whm-side h3 { margin: 4px 0 6px; font-size: .95rem; }
+.whm-gems { list-style: none; margin: 0; padding: 0; max-height: 440px; overflow: auto; display: grid; gap: 4px; }
+.whm-gem { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border-radius: 10px; text-align: left; font-weight: 500; font-size: .86rem; background: rgba(255, 255, 255, .03); box-shadow: none; border: 1px solid var(--edge); }
+.whm-gem .grow { flex: 1; min-width: 0; }
+.whm-gem:hover { background: rgba(77, 163, 255, .12); }
+
+@media (max-width: 900px) {
+  .whm-layout { grid-template-columns: minmax(0, 1fr); }
+  .whm-gems { max-height: 320px; }
+}
+@media (max-width: 760px) {
+  .whm-controls { padding: 10px 12px; }
+  .whm-stage { padding: 6px; }
+  .whm-wrap { height: clamp(320px, 100vw, 520px); }
+  .whm-ctl { width: 100%; }
+  .whm-ctl select { flex: 1 1 160px; }
+  .whm-seg button { padding: 6px 10px; }
+  .whm-coord { white-space: normal; }
+}

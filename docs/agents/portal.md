@@ -138,3 +138,61 @@ Owner request: Start / Stop / Check (scheduler bots: `_botcard.php`, `bot.php`) 
 irreversible actions (delete bot / schedule / member, revoke token, remove server, stop following, discard edit) keep theirs.
 Deployed with `-Site` 2026-12-01 11:45 UTC from the full working tree (server already on schema v7, so the "NOT deployed / NOT
 migrated" headings above are stale for the site part; the hub was not touched by this deploy).
+
+## Warhorn bot page: Run city tasks + Detect characters (Phase C, 2026-12-01)
+
+- Both live on the bot page's **Settings** tab (like Warhorn's City tasks / Characters tabs) and submit at once, no confirm.
+  `POST /warhorn/<agent>/<emu>/cmd` with `cmd=city_run` + `tasks[]` or `cmd=detect_characters`; owner/admin only.
+- City run: task names are validated server-side against `WH_CITY_TASKS` + the config's own task keys (and `WH_KEY_RE`); empty/unknown
+  -> 400. Allowed while the bot runs (Warhorn too), refused (409) while it is stopping. Message: "City run started: N tasks".
+- Detect: refused (409, "Stop the bot first") while the bot is not stopped (same as Warhorn's `DetectCharacters`). Button reads
+  "Detect characters" (no list yet) / "Rescan characters" / "Scanning...". After queueing, the page polls
+  `/status?det=1` (returns `detected` + `detectCmd`) every 4 s for up to 7 min and swaps the list in when `scanned_at` changes.
+- Agent gap: the agent only re-sends `configs` (incl. `detectedCharacters`) every 5 min (`ConfigsRefresh`) or on a config change;
+  a finished detection does not signal it, so the portal shows the result up to ~5 min late. Needs `SignalConfigs()` on detection done.
+- Smoke: `.claude/skills/portal-local-test/scripts/smoke-wh-actions.mjs` (34 checks, SHOTS=<dir> for screenshots).
+
+## Warhorn v2 Phase C part 1 - scoped data read proxy + character details panel (2026-12-01, built locally, NOT deployed)
+Code: `RokBotWeb/src/warhorn_view.php` (required from `warhorn_data.php`, dispatched in `wh_data_dispatch`), `public/assets/wh-data.js`
+(`window.WhData`: esc/abbr/tz helpers + `get()` / `botGet()`), `wh-char.js` (panel, mounts in `#wh-char` under `#wh-marches`), `wh-views.css`
+(`.whc-*`); templates/warhorn_bot.php has the mount div + 3 tags. APP_VERSION untouched. Test: `smoke-wh-data.mjs` (106 checks; needs the data
+service + `warhorn_data` in the local config.json, header of smoke-stats.mjs) next to smoke-stats / smoke-warhorn / smoke-wh-tabs.
+- Routes: `GET /wh/api/d/<service path>` (all of the viewer's agents; admin = `all`) and `GET /wh/api/bot/<agent>/<emu>/d/<path>` (that ONE agent;
+  accounts limited to the config that emulator reports). Allowlist = `wh_d_routes()` (accounts/{n}: characters, characters/detected, presets,
+  all-home, meta, recommendations, gem-context; governors/{n}: marches, history, bag, recommendations; advisor/meta, game-accounts, governors,
+  storage, map/kingdoms + map/{k}/{nodes, nodes/{id}, cities, gems/candidates, zone, zones.bin, static, coverage, gem-history}). Keep it in
+  step with the data service's QueryEndpoints. NOT proxied: avatars (own routes), /api/stats/* (own routes), static/status, health.
+- Rules: 401 without session; `agents=` always built server-side, client `agents`/`member` dropped; per-endpoint validated params only (`wh_d_param`),
+  unknown params dropped, bad value 400; account `{n}` must be a config name reported by the viewer's agents (agent_emulators bot.config or
+  warhorn_configs.name, case-insensitive, canonical spelling forwarded) else 404; governor `{n}` must be in the data service's governors list for
+  those agents (memoised per request only, no cross-request cache) else 404; segments percent-decoded once, `/ \ control . ..` refused;
+  6 MB cap, JSON (octet-stream for zones.bin only), service down/bad key/remote url/oversize -> friendly 502.
+- Panel: follows the selected Marches tab by OBSERVING `#wh-marches` (aria-selected on `.mq-tab`, matched by title label then slot) - warhorn.js
+  untouched. Not ported: game-art icons (CSP img-src 'self'; Warhorn's icon store is not on the data service), sparkline, live feed, Upcoming.
+- Local test-data gotchas: the imported snapshot ends 2026-11-30; shift `resource_events.epoch_sec` so "today" has data (smoke-stats chart check)
+  and thin agent 2's rows so A and B differ. `smoke-stats.mjs` leaves config.json with key `localkey` when it crashes - reset it.
+
+## Warhorn v2 Phase C batch 2b - Map page (2026-12-01, built locally, NOT deployed; APP_VERSION untouched)
+`/map` (nav "Map" next to Statistics, only when `warhorn_data.url` is set). Code: `src/warhorn_map.php` (page shell, required from warhorn_data.php, dispatched
+there + one line in routes.php), `templates/map.php`, `public/assets/wh-map.js` + `wh-map.css` (`.whm-*`), uses `window.WhData` (wh-data.js). Port of Warhorn
+`views/map.js`; data only via the scoped proxy (`/wh/api/d/map/kingdoms|<k>/nodes|nodes/<id>|cities|static|zones.bin|coverage|gem-history`), allowlist unchanged.
+- Ported: kingdom picker, zones (zones.bin + static labels/passes/holy sites), gather range, resource/gem nodes + type/gem/Gone filters, gem heatmap (+7/14/30 d),
+  coverage, city filter (mine/alliance/all), nearest free gems list, node details on click (+ `nodes/<id>` for remaining/leaves-at), zone/XY readout, prefs in
+  localStorage `portal.whmap.prefs`. Touch: one-finger pan, two-finger pinch, tap = details; map is 100 vw tall-clamped on phones.
+- NOT ported (live-only, not on the data service; later over the agent link): camera path, live position, live incoming armies. Gather range is the 150 km default
+  (per-account `gem_max_distance_km` is not proxied). Polls every 30 s (nodes list ~1 MB), not 10 s.
+- Test: `smoke-wh-map.mjs` (42 checks; seeds mapOwner = agent id 2 + mapOther, never agent 1 / config.json; "service down" simulated via CDP Fetch 502).
+  Screenshots `C:\tmp\lab\phasec\map_*.png`.
+
+## Warhorn v2 Phase C batch 2a - Recommendations tab + META guide on the bot page (2026-12-01, built locally, NOT deployed)
+Code: `RokBotWeb/public/assets/wh-recs.js` (tab, controls, data loading, Recommendations renderer, gem march sets), `wh-meta.js` (META renderer, registers
+`window.WhMeta`), `wh-recs.css` (`.whr*`); `templates/warhorn_bot.php` got the tab button, `#wh-recs` panel and 3 tags. APP_VERSION untouched, proxy allowlist
+untouched (accounts/{n}/recommendations, accounts/{n}/meta, advisor/meta already there). Test: `smoke-wh-recs.mjs` (54 checks; needs the data service
+with agent 1 data, seeds recOwner/recOther + agent id 1; SHOTS=<dir>, VERBOSE=1).
+- One fetch `accounts/<config>/recommendations?days=N` (3/7/14/30) feeds everything; the character picker is local (default = the bot's logged-in
+  character), so `governors/<n>/recommendations` is not used. META: `accounts/<config>/meta` (`advisor/meta` when the bot has no config). Sub-view switch
+  Recommendations / META guide inside the tab; loading starts when the tab is first shown (click or #recs hash).
+- Not ported: game-art icons (commanders = rarity-coloured hexagon (CSS clip-path) with initials, resources = coloured letter), account picker (one account per
+  bot page), deep links `#/recommendations/<acct>/<gov>`, Warhorn's display font.
+- Smoke simulates "data service down" in the browser (CDP Fetch 502) so the shared service / config.json are never touched. Phone screenshots: cap the clip
+  height (a 9000+ px captureBeyondViewport hung headless Edge).

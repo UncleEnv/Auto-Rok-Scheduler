@@ -816,5 +816,15 @@ h3.owner { margin: 14px 0 8px; font-size: .95rem; color: var(--soft); }
 .mq-tab .cc-mq.zero { color: var(--muted); background: rgba(255, 255, 255, .04); border-color: var(--edge-hi); }
 .wh-page .sr-only, .mq-tabs .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 600px) { .mq-tab { min-width: 138px; } }
-/* wide screens: the tabs share the row equally, like Warhorn's character strip (they still scroll when they don't fit) */
-@media (min-width: 761px) { .mq-tab { flex: 1 1 0; max-width: none; } }
+/* wide screens: the tabs share the row equally, like Warhorn's character strip. CHANGED 2026-12-01: an even grid (the JS sets .cN:
+   up to 4 in one row, 5-8 in two even rows) instead of one squeezed row -- with 6 characters the names shrank to "E..." and the
+   chips overlapped the march count. Phones keep the horizontally scrolling row. */
+.mq-ttx { overflow: hidden; }
+@media (min-width: 761px) {
+  .mq-tabs { display: grid; overflow-x: visible; padding-bottom: 2px; }
+  .mq-tabs.c1 { grid-template-columns: minmax(0, 320px); }
+  .mq-tabs.c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mq-tabs.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mq-tabs.c4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .mq-tab { min-width: 0; max-width: none; }
+}

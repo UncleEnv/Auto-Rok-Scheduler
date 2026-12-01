@@ -58,6 +58,7 @@ if ($cfg) {
   <button type="button" role="tab" data-wh-tab="overview" aria-selected="true">Overview</button>
   <button type="button" role="tab" data-wh-tab="setup" aria-selected="false">March setup</button>
   <button type="button" role="tab" data-wh-tab="settings" aria-selected="false">Settings</button>
+  <button type="button" role="tab" data-wh-tab="recs" aria-selected="false">Recommendations</button>
   <button type="button" role="tab" data-wh-tab="screenshot" aria-selected="false">Screenshot</button>
 </div>
 
@@ -91,6 +92,7 @@ if ($cfg) {
   </div>
 
   <div id="wh-marches"></div>
+  <div id="wh-char"></div>
   <div id="wh-timeline"></div>
 
   <section class="panel glass wh-activity" id="wh-activity-card">
@@ -138,6 +140,9 @@ if ($cfg) {
 <div data-wh-panel="settings" hidden><div id="wh-settings"></div></div>
 <div id="wh-savebar" aria-live="polite"></div>
 
+<!-- ============================================================ Recommendations + META guide (wh-recs.js / wh-meta.js) -->
+<div data-wh-panel="recs" hidden><div id="wh-recs"></div></div>
+
 <!-- ============================================================ Screenshot -->
 <div data-wh-panel="screenshot" hidden>
 <section class="panel glass shot" data-wh-shot="<?= h($base) ?>" data-shot-ms="<?= $shotMs ?>">
@@ -157,4 +162,10 @@ if ($cfg) {
 </div>
 
 <script type="application/json" id="wh-boot"><?= json_encode($boot, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) ?></script>
+<link rel="stylesheet" href="/assets/wh-views.css?v=<?= APP_VERSION ?>">
+<link rel="stylesheet" href="/assets/wh-recs.css?v=<?= APP_VERSION ?>">
 <script src="/assets/warhorn.js?v=<?= APP_VERSION ?>" defer></script>
+<script src="/assets/wh-data.js?v=<?= APP_VERSION ?>" defer></script>
+<script src="/assets/wh-char.js?v=<?= APP_VERSION ?>" defer></script>
+<script src="/assets/wh-recs.js?v=<?= APP_VERSION ?>" defer></script>
+<script src="/assets/wh-meta.js?v=<?= APP_VERSION ?>" defer></script>

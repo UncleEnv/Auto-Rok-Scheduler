@@ -19,6 +19,9 @@ declare(strict_types=1);
 // never reaches the browser. Errors the service raises about the request (400/404) pass through, everything else
 // (down, bad key, 5xx, timeout) becomes a friendly 502 so no internals leak.
 
+require_once __DIR__ . '/warhorn_map.php';    // the Map page shell (Phase C 2b)
+require_once __DIR__ . '/warhorn_view.php';   // the general scoped read proxy /wh/api/d/... (Phase C)
+
 const WH_DATA_TIMEOUT = 20;          // seconds for the whole request
 const WH_DATA_MAX_BYTES = 6_000_000; // a month of hourly buckets for a big scope is well below this
 
@@ -164,6 +167,8 @@ function wh_data_bot_config(int $agentId, string $emu): string
  * Ownership = the same rule as the bot page (warhorn_agent_or_404): the agent's owner or an administrator; anything else 403, unknown agent / emulator 404.
  * The browser supplies nothing but the two path ids: `agents=` is that ONE agent id, the config name is the one the agent itself reports for this
  * emulator (state.bot.config, read from our own table). Only the fields the tabs show are returned (no player ids, coordinates, avatar urls, power; `avatar` / `avatarFrame` are booleans).
+ * NOTE 2026-12-01: this minimisation is for the tabs only. The general read proxy (warhorn_view.php, /wh/api/d/... and .../d/...) gives the
+ * OWNER (or an admin) the data service's full answers incl. player ids / coordinates / power - by design, it is their own data.
  */
 function wh_data_bot_characters(int $agentId, string $emu): never
 {
@@ -264,8 +269,11 @@ function wh_data_dispatch(string $method, string $path): void
 {
     if ($method !== 'GET') { http_response_code(405); header('Allow: GET'); exit('GET only.'); }
     if ($path === '/stats') { page_stats(); return; }
-    if (preg_match('#^/wh/api/bot/(\d{1,9})/([A-Za-z0-9_-]{1,40})/characters$#', $path, $m)) wh_data_bot_characters((int)$m[1], $m[2]);
-    if (preg_match('#^/wh/api/bot/(\d{1,9})/([A-Za-z0-9_-]{1,40})/avatar(-frame)?/(\d{1,2})$#', $path, $m)) wh_data_bot_avatar((int)$m[1], $m[2], $m[3] !== '', (int)$m[4]);
+    if ($path === '/map') { page_map(); return; }
+    if (preg_match('#^/wh/api/d/(.{1,500})$#sD', $path, $m)) wh_d_general($m[1]);                                    // src/warhorn_view.php
+    if (preg_match('#^/wh/api/bot/(\d{1,9})/([A-Za-z0-9_-]{1,40})/d/(.{1,500})$#sD', $path, $m)) wh_d_bot((int)$m[1], $m[2], $m[3]);
+    if (preg_match('#^/wh/api/bot/(\d{1,9})/([A-Za-z0-9_-]{1,40})/characters$#D', $path, $m)) wh_data_bot_characters((int)$m[1], $m[2]);
+    if (preg_match('#^/wh/api/bot/(\d{1,9})/([A-Za-z0-9_-]{1,40})/avatar(-frame)?/(\d{1,2})$#D', $path, $m)) wh_data_bot_avatar((int)$m[1], $m[2], $m[3] !== '', (int)$m[4]);
     if (preg_match('#^/wh/api/stats/([a-z]{1,10})$#', $path, $m)) wh_data_api($m[1]);
     if (str_starts_with($path, '/wh/api/')) wh_data_json(404, ['error' => 'not_found', 'message' => 'Unknown statistics endpoint.']);
     not_found();

@@ -470,7 +470,9 @@
     }
     if (!items.some((x) => x.key === tabSel.key)) { tabSel.key = liveKey || items[0].key; tabSel.reveal = true; }
     const sel = items.find((x) => x.key === tabSel.key);
-    const html = `<div class="mq-tabs" role="tablist" aria-label="Characters in the cycle">${items.map((x) => {
+    // desktop grid columns (CSS .mq-tabs.cN, >= 761 px): up to 4 in one row, more = even rows (5 -> 3+2, 6 -> 3+3, 7/8 -> 4+3/4+4)
+    const cols = items.length <= 4 ? items.length : Math.ceil(items.length / Math.ceil(items.length / 4));
+    const html = `<div class="mq-tabs c${Math.max(1, Math.min(4, cols))}" role="tablist" aria-label="Characters in the cycle">${items.map((x) => {
       const on = x.key === sel.key;
       const sub = x.live ? 'Active now' : x.res != null ? `${abbr(x.res)} res` : 'No data yet';
       const cc = x.cnt ? `<span class="cc-mq ${x.cnt.size > 0 && x.cnt.out >= x.cnt.size ? 'full' : x.cnt.out === 0 ? 'zero' : ''}" title="Marches out / queue size">${ICON_MARCH_S}<span class="tnum">${fin(x.cnt.out)}/${fin(x.cnt.size)}</span></span>` : '';
@@ -573,6 +575,7 @@
         const j = await r.json();
         boot.busy = !!j.busy;
         boot.online = !!j.online;
+        boot.botState = j.bot ? String(j.bot.state || '') : '';
         botNow = j.bot || null;
         const key = JSON.stringify([j.marches, j.timeline]) + j.marchesAtMs;
         if (key !== marchState.key) { marchState = { data: j.marches || null, fetchedAt: j.marchesAtMs || Date.now(), key }; timeline = j.timeline || null; renderMarches(); }
@@ -632,6 +635,7 @@
     let presetChar = null;      // whose loadouts the preset dropdowns show
     const citySel = new Set();
     let saving = false, result = boot.applyNote || null, pollTimer = 0;
+    let scanning = false, scanTimer = 0;   // a character scan the server was asked for, until its result shows
 
     // ---- read-only views (rendering NEVER changes the draft: a render must not create an unsaved edit) and writers (user actions only)
     const MC0 = Object.freeze({ enabled: false, characters: [], settle_after_switch_s: 5 });
@@ -964,7 +968,7 @@
       const src = sourceLabel(d?.source);
       const others = (d?.game_accounts || []).filter((g) => isObj(g) && g.key !== d.game_account);
       return `<div class="row wrapx"><span class="muted small">${d ? `Source: ${esc(src || 'character scan')}${d.scanned_at ? ' · updated ' + esc(String(d.scanned_at).slice(0, 16).replace('T', ' ')) : ''}${d.current ? ' · current: ' + esc(d.current) : ''}${d.game_account_label ? ' · game account: ' + esc(d.game_account_label) : ''}` : 'No character list yet'}</span>
-        <span class="spacer"></span><button type="button" class="ghost sm" data-cmd="detect_characters" ${boot.busy || !boot.online ? 'disabled' : ''} ${boot.busy ? 'title="Stop the bot first"' : ''}>Rescan characters</button></div>
+        <span class="spacer"></span><button type="button" class="ghost sm" data-cmd="detect_characters" ${boot.busy || !boot.online || scanning ? 'disabled' : ''} ${boot.busy ? 'title="Stop the bot first"' : !boot.online ? 'title="The server is offline"' : ''}>${scanning ? 'Scanning…' : d ? 'Rescan characters' : 'Detect characters'}</button></div>
         ${d?.star_inferred ? '<p class="hint">The Star list order was inferred from network data. Press "Rescan characters" once to confirm the card order and Lost Kingdom labels.</p>' : ''}
         ${others.length ? `<details class="adv"><summary>Also seen on this emulator: ${esc(others.map((g) => g.label).join(', '))} — those characters belong to their own configuration</summary>
           ${others.map((g) => `<p class="hint"><b>${esc(g.label)}</b>${g.live ? ' <span class="chip warn small">logged in now</span>' : ''}: ${esc((Array.isArray(g.characters) ? g.characters : []).map((c) => c?.name).join(', '))}</p>`).join('')}</details>` : ''}`;
@@ -1017,6 +1021,7 @@
         ${body}
         <p class="muted small">${m.enabled ? `${farms} farm character${farms === 1 ? '' : 's'} + main ${mainRow ? esc(mainRow.label) : '<b>not chosen</b>'}` : 'Tick at least one Farm to turn rotation on.'}</p></section>`;
     }
+    const cityBlock = () => (!boot.online ? 'The server is offline' : /^stopping/.test(boot.botState || boot.bot?.state || '') ? 'The bot is stopping' : !citySel.size ? 'Tick at least one task first' : '');
     function cityHtml() {
       const cm = cmr();
       const tasksObj = isObj(cm.tasks) ? cm.tasks : {};
@@ -1030,7 +1035,7 @@
           ${sw(`f-t-${t}`, !!tasksObj[t], `<span class="nm">${esc(has(labels, t) ? labels[t] : t.replace(/_/g, ' '))}</span>`, { attrs: `data-task="${esc(t)}"` })}
           <label class="pick" title="Select for a one-off run"><input type="checkbox" data-pick="${esc(t)}" ${citySel.has(t) ? 'checked' : ''} aria-label="Select for run now">run</label></div>`).join('')}</div>
         <div class="row wrapx"><button type="button" class="ghost sm" data-act="pick-all">Select all</button><button type="button" class="ghost sm" data-act="pick-none">Clear</button>
-          <button type="button" class="primary sm" data-act="city-run" ${citySel.size && boot.online ? '' : 'disabled'}>Run ${citySel.size || ''} selected now</button></div>
+          <button type="button" class="primary sm" data-act="city-run" ${cityBlock() ? `disabled title="${esc(cityBlock())}"` : ''}>Run ${citySel.size || ''} selected now</button></div>
         <p class="hint">Runs the ticked tasks once on the current character (like Warhorn's City tab). The result appears in the bot's log and under Recent commands.</p></section>`;
     }
     function captchaHtml() {
@@ -1068,7 +1073,7 @@
     // ---------------------------------------------------------------- save bar
     function noteHtml() {
       if (!result) return '';
-      const cls = result.kind === 'ok' ? 'ok' : result.kind === 'wait' ? '' : 'bad';
+      const cls = result.kind === 'ok' ? 'ok' : result.kind === 'wait' || result.kind === 'info' ? '' : 'bad';
       return `<span class="note ${cls}">${esc(result.text)}</span>${result.discard ? `<form method="post" action="${esc(boot.base)}/settings/discard" class="inline"><input type="hidden" name="_csrf" value="${esc(csrf)}"><button class="ghost sm">Discard my edit</button></form>` : ''}`;
     }
     function barHtml() {
@@ -1196,12 +1201,39 @@
       btn.disabled = true;
       const body = new URLSearchParams({ cmd, _csrf: csrf });
       (extra.tasks || []).forEach((t) => body.append('tasks[]', t));
+      const nTasks = (extra.tasks || []).length;
       try {
         const r = await fetch(`${boot.base}/cmd`, { method: 'POST', headers: { Accept: 'application/json', 'X-CSRF-Token': csrf }, body });
         const j = await r.json().catch(() => ({}));
-        result = { kind: r.ok && j.ok ? 'ok' : 'bad', text: r.ok && j.ok ? `${cmd === 'city_run' ? 'City run' : 'Character scan'} queued for the server.` : (j.message || 'Could not queue the command.') };
+        const good = r.ok && j.ok;
+        result = { kind: good ? (cmd === 'city_run' ? 'ok' : 'info') : 'bad', text: good ? (cmd === 'city_run' ? `City run started: ${nTasks} task${nTasks === 1 ? '' : 's'}` : 'Detecting characters…') : (j.message || 'Could not queue the command.') };
+        if (good && cmd === 'detect_characters') startScan();
       } catch { result = { kind: 'bad', text: 'Network error - try again.' }; }
       renderAll();
+    }
+    function startScan() {
+      scanning = true;
+      const since = det()?.scanned_at || null, until = Date.now() + 7 * 60000;
+      clearTimeout(scanTimer);
+      const stop = (r) => { scanning = false; result = r; renderAll(); };
+      const step = async () => {
+        try {
+          const r = await fetch(`${boot.base}/status?det=1`, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+          const j = r.ok ? await r.json() : null;
+          if (j && isObj(j.detected) && Array.isArray(j.detected.characters) && (j.detected.scanned_at || null) !== since) {
+            boot.detected = j.detected;
+            const n = j.detected.characters.filter((c) => isObj(c) && c.section === 'star').length;
+            stop({ kind: 'ok', text: `Characters detected: ${n} star character${n === 1 ? '' : 's'}` }); return;
+          }
+          const dc = j && j.detectCmd;
+          if (dc && (dc.state === 'failed' || dc.state === 'expired' || (dc.state === 'done' && dc.ok === false))) {
+            stop({ kind: 'bad', text: dc.state === 'expired' ? 'The server did not pick up the scan. Try again.' : 'The scan could not start. Stop the bot first, then try again.' }); return;
+          }
+        } catch { /* try again */ }
+        if (Date.now() > until) { stop({ kind: 'info', text: 'No result yet. The scan can take a few minutes; it shows here once the server reports it.' }); return; }
+        scanTimer = setTimeout(step, 4000);
+      };
+      scanTimer = setTimeout(step, 3000);
     }
     document.addEventListener('click', (e) => {
       const g = e.target.closest('[data-goto]');
