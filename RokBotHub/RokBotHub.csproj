@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- Live WebSocket hub for the Warhorn PC agents (docs/warhorn-portal-integration.md 6c). Kestrel on 127.0.0.1 only;
+       Apache proxies wss://botportal.digitalarch.nl/agent/ws to it. Runs as a Windows service (nssm) like RokBotWorker.
+       No RuntimeIdentifier here (the test project references this one); publish passes -r win-x64. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>RokBotHub</RootNamespace>
+    <AssemblyName>RokBotHub</AssemblyName>
+    <Version>1.0.0</Version>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MySqlConnector" Version="3.0.0" />
+  </ItemGroup>
+
+</Project>

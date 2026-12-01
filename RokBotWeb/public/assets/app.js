@@ -8,12 +8,14 @@
   const csrf = document.querySelector('meta[name=csrf]')?.content || '';
   let mode = localStorage.getItem('tzmode') === 'utc' ? 'utc' : 'local';
   const zone = () => (mode === 'utc' ? 'UTC' : BROWSER_TZ);
+  window.rokZone = zone;   // warhorn.js (march bars) formats times in the same zone
 
   // ------------------------------------------------------------ formatting
   const FMT = {
     datetime: { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' },
     long: { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' },
     time: { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' },
+    hm: { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' },
     date: { day: '2-digit', month: 'short', year: 'numeric' },
   };
   const fmt = (d, kind) => new Intl.DateTimeFormat('en-GB', { ...(FMT[kind] || FMT.datetime), timeZone: zone() }).format(d);
@@ -109,7 +111,17 @@
     if (name) name.textContent = mode === 'utc' ? 'UTC (game time)' : `your local time (${BROWSER_TZ}, ${shortZone()})`;
     const line = document.getElementById('tzline');
     if (line) line.textContent = mode === 'utc' ? 'Showing UTC — game time' : `Showing your time · ${BROWSER_TZ}`;
+    window.dispatchEvent(new Event('rok:tz'));
   }
+
+  // 2026-11-30: phone menu (☰) -- opens / closes the nav list under the header
+  const navBtn = document.getElementById('navtoggle');
+  navBtn?.addEventListener('click', () => {
+    const top = navBtn.closest('.top');
+    const open = !top.classList.contains('open');
+    top.classList.toggle('open', open);
+    navBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
 
   document.getElementById('tzswitch')?.addEventListener('click', () => {
     mode = mode === 'utc' ? 'local' : 'utc';
@@ -125,6 +137,17 @@
   }
   const det = document.getElementById('tzdetected');
   if (det) det.textContent = BROWSER_TZ;
+
+  // ------------------------------------------------------------ former inline scripts (the CSP allows script-src 'self' only)
+  document.querySelectorAll('[data-copy]').forEach(btn => btn.addEventListener('click', () => {
+    const i = document.getElementById(btn.dataset.copy);
+    if (!i) return;
+    i.select();
+    const done = () => { btn.textContent = 'Copied'; };
+    if (navigator.clipboard) navigator.clipboard.writeText(i.value).then(done, () => { document.execCommand('copy'); done(); });
+    else { document.execCommand('copy'); done(); }
+  }));
+  document.getElementById('followform')?.addEventListener('submit', e => { e.target.action = '/bots/' + document.getElementById('followbot').value + '/attach'; });
 
   // ------------------------------------------------------------ forms
   document.addEventListener('submit', e => {
@@ -197,6 +220,71 @@
       const r = crypto.getRandomValues(new Uint32Array(12));
       mf.password.value = Array.from(r, x => a[x % a.length]).join('');
     });
+  }
+
+  // ------------------------------------------------------------ Warhorn bot page: latest screenshot
+  // Refresh queues a `screenshot` command; this polls /status (which also keeps the PC "watched",
+  // so it checks in every few seconds) until the screenshot time changes, then swaps the image.
+  const shot = document.querySelector('[data-wh-shot]');
+  if (shot) {
+    const base = shot.dataset.whShot;
+    const img = shot.querySelector('.shot-img');
+    const none = shot.querySelector('.shot-none');
+    const stamp = shot.querySelector('.shot-stamp');
+    const msg = shot.querySelector('.shot-msg');
+    const form = shot.querySelector('form');
+    const btn = form.querySelector('button');
+    let seen = +shot.dataset.shotMs || 0;
+    let waitId = 0, waitUntil = 0, timer = 0;
+    const say = (text, bad) => { msg.hidden = !text; msg.textContent = text || ''; msg.classList.toggle('bad', !!bad); };
+    const finish = () => { waitId = 0; btn.disabled = false; };
+    async function check() {
+      try {
+        const r = await fetch(base + '/status', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+        if (r.ok) {
+          const j = await r.json();
+          const badge = document.querySelector('[data-wh-badge]');
+          if (badge && badge.innerHTML !== j.badge) badge.innerHTML = j.badge;
+          if (j.shotMs && j.shotMs !== seen) {
+            seen = j.shotMs;
+            img.src = base + '/shot.jpg?v=' + j.shotMs;   // cache-buster: the URL changes with every shot
+            img.hidden = false;
+            if (none) none.hidden = true;
+            stamp.innerHTML = j.shotHtml;
+            paint();
+            if (waitId) { say(''); finish(); }
+          } else if (waitId) {
+            if (j.cmd && j.cmd.id === waitId && (j.cmd.state === 'failed' || j.cmd.state === 'expired')) {
+              say(j.cmd.message || 'The PC could not take the screenshot.', true);
+              finish();
+            } else if (Date.now() > waitUntil) {
+              say('No answer yet - is the PC online? The request stays queued for 10 minutes.', true);
+              finish();
+            }
+          }
+        }
+      } catch { /* offline for a moment; try again */ }
+      timer = setTimeout(check, waitId ? 2000 : 5000);
+    }
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      btn.disabled = true;
+      say('Asking the PC for a fresh screenshot...');
+      try {
+        const r = await fetch(base + '/cmd', {
+          method: 'POST',
+          headers: { Accept: 'application/json', 'X-CSRF-Token': csrf, 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ cmd: 'screenshot', _csrf: csrf }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.ok) { say(j.message || 'Could not ask the PC (reload the page and try again).', true); btn.disabled = false; return; }
+        waitId = j.id;
+        waitUntil = Date.now() + 90000;
+        clearTimeout(timer);
+        check();
+      } catch { say('Network error - try again.', true); btn.disabled = false; }
+    });
+    check();
   }
 
   // ------------------------------------------------------------ live status

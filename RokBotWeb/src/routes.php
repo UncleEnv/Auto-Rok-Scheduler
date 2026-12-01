@@ -42,7 +42,12 @@ function dispatch(string $method, string $path): void
         ['POST', '#^/account/password$#',          'do_account_password'],
         ['POST', '#^/account/tokens$#',            'do_token_create'],
         ['POST', '#^/account/tokens/(\d+)/revoke$#','do_token_revoke'],
+        ['POST', '#^/account/(?:servers|pcs)$#',         'do_agent_pair_create'],
+        ['POST', '#^/account/(?:servers|pcs)/(\d+)/remove$#', 'do_agent_remove'],
+        ['POST', '#^/account/servers/(\d+)/rename$#',  'do_agent_rename'],
     ];
+    if ($path === '/stats' || str_starts_with($path, '/wh/')) { wh_data_dispatch($method, $path); return; }   // Statistics page + data proxy: src/warhorn_data.php
+    if (str_starts_with($path, '/warhorn/')) { warhorn_dispatch($method, $path); return; }   // string emulator key: src/warhorn.php
     foreach ($routes as [$m, $re, $fn]) {
         if ($m === $method && preg_match($re, $path, $mm)) {
             $fn(...array_map('intval', array_slice($mm, 1)));
@@ -220,7 +225,8 @@ function page_dashboard(): void
 {
     $u = require_login();
     $bots = bots_with_extras(rows('SELECT * FROM bots WHERE user_id = ? ORDER BY name', [$u['id']]));
-    render('dashboard', ['title' => 'My bots', 'bots' => $bots, 'worker' => worker_status()]);
+    render('dashboard', ['title' => 'My bots', 'bots' => $bots, 'worker' => worker_status(),
+                         'warhorn' => warhorn_tiles_for_page((int)$u['id'])]);
 }
 
 function page_bot(int $id): void
@@ -544,7 +550,7 @@ function page_admin_bots(): void
 {
     require_admin();
     $bots = bots_with_extras(rows('SELECT b.*, u.display_name AS owner_name, u.username AS owner_username FROM bots b JOIN users u ON u.id = b.user_id ORDER BY u.display_name, b.name'));
-    render('admin_bots', ['title' => 'All bots', 'bots' => $bots, 'worker' => worker_status(),
+    render('admin_bots', ['title' => 'All bots', 'bots' => $bots, 'worker' => worker_status(), 'warhorn' => warhorn_tiles_for_page(null),
                           'members' => rows('SELECT id, display_name FROM users WHERE active = 1 ORDER BY display_name')]);
 }
 
@@ -623,7 +629,7 @@ function page_account(): void
     $new = $_SESSION['new_api_token'] ?? null;
     unset($_SESSION['new_api_token']);
     if ($new) header('Cache-Control: no-store');
-    render('account', ['title' => 'Account', 'tokens' => $tokens, 'newToken' => $new]);
+    render('account', ['title' => 'Account', 'tokens' => $tokens, 'newToken' => $new] + warhorn_account_data((int)$u['id']));
 }
 
 /** A read-only API token for another app of this member (Warhorn). See src/api.php. */

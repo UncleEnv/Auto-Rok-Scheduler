@@ -5,7 +5,7 @@
       <h3><a href="/bots/<?= (int)$b['id'] ?>"><?= h($b['name']) ?></a></h3>
       <div class="muted small">
         <?php if (!empty($showOwner)): ?><b><?= h($b['owner_name']) ?></b> · <?php endif; ?>
-        <?= service_label($b['service']) ?> · <?= h($b['login']) ?>
+        <?= scheduler_chip($b['service']) ?> <?= h($b['login']) ?>
       </div>
     </div>
     <span class="state" data-state-for="<?= (int)$b['id'] ?>"><?= state_badge($b['state'], $b['state_message']) ?></span>
@@ -13,7 +13,7 @@
 
   <div class="actions">
     <?php foreach (['start' => ['▶', 'Start', 'go'], 'stop' => ['■', 'Stop', 'halt'], 'status' => ['⟳', 'Check', 'ghost']] as $a => [$ic, $lbl, $cls]): ?>
-      <form method="post" action="/bots/<?= (int)$b['id'] ?>/run" data-confirm="<?= $a === 'status' ? '' : h(ucfirst($a) . ' ' . $b['name'] . ' now?') ?>">
+      <form method="post" action="/bots/<?= (int)$b['id'] ?>/run">
         <?= csrf_field() ?><input type="hidden" name="action" value="<?= $a ?>">
         <button class="<?= $cls ?>"<?= $b['busy'] ? ' disabled title="An action is already queued or running"' : '' ?>><?= $ic ?> <?= $lbl ?></button>
       </form>

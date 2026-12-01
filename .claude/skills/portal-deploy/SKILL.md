@@ -15,6 +15,8 @@ run -LintOnly                  # php -l every file with the server's PHP, from a
 run -Site                      # lint, then copy RokBotWeb (config\ and var\ are never touched)
 run -Worker                    # stop service, swap exe, start, show log tail
 run -Site -Worker -Migrate     # + DB backup to C:\www\auto-rok\var\backup-*.sql and bin/setup.php
+run -BackupOnly                # just the DB backup (added 2026-11-30)
+run -Hub                       # RokBotHub (agent WebSocket service): stop, swap exe, start, /health. Independent of jobs/slots. Needs RokBotHub\bin\publish
 ```
 
 ## Steps
@@ -24,12 +26,16 @@ run -Site -Worker -Migrate     # + DB backup to C:\www\auto-rok\var\backup-*.sql
 2. Build what changed:
    - Worker or engine (`RokBotWorker/`, `AutoRokScheduler/Services|Models`):
      `"/c/Program Files/dotnet/dotnet.exe" publish RokBotWorker/RokBotWorker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o RokBotWorker/bin/publish -v q --nologo`
+   - Agent hub (`RokBotHub/`): `"/c/Program Files/dotnet/dotnet.exe" publish RokBotHub/RokBotHub.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o RokBotHub/bin/publish -v q --nologo`; test: `dotnet run --project RokBotHub.Tests -c Release`. FIRST install on the server (once): `-Site -Hub`, then `RokBotHub\deploy\install-hub.ps1`, then `RokBotWeb\deploy\apache-ws.ps1` (both via the arkserv skill, owner's OK).
    - Desktop must still build: `"/c/Program Files/dotnet/dotnet.exe" build AutoRokScheduler/AutoRokScheduler.csproj -v q --nologo`
 3. `run -Preflight`. If a job is running, or a slot is due within a few minutes, wait - a
    restart takes ~30 s and the worker does **not** catch up a slot it was down for. The script
    refuses `-Worker`/`-Migrate` when something is due within the hour unless you pass `-Force`
    (do that only after you've checked the slot times shown are clear of the next minute or two).
 4. Deploy with the smallest set of switches. Schema changed? Use `-Migrate` (it backs up first).
+   Until 2026-11-30 that backup was 0 bytes (mariadb-dump rejected the option file's `database=` line) and the
+   migration ran anyway. Fixed: the DB name is passed as an argument and the deploy stops when the backup is under
+   1 KB. Still read the `db backup: ... (N bytes)` line.
 5. Verify the thing you changed on the live site, read-only (see portal-troubleshoot for the
    status/card readers). For worker changes, at least watch the log tail the script prints.
 

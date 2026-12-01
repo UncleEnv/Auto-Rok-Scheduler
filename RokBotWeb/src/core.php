@@ -4,7 +4,7 @@ declare(strict_types=1);
 // ---------------------------------------------------------------- bootstrap
 
 const APP_NAME = 'RoK Bot Portal';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.3.3';
 define('APP_ROOT', dirname(__DIR__));
 
 date_default_timezone_set('UTC');   // everything server-side is UTC; the browser localises

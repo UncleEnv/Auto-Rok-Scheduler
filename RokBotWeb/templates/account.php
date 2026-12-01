@@ -22,6 +22,50 @@
 </section>
 </div>
 
+<section class="panel glass" id="servers">
+  <h2>Servers</h2>
+  <p class="muted">A <b>server</b> is a machine that runs your emulators and the Warhorn agent. Pair it and its bots show up as Warhorn tiles under <a href="/">My bots</a>: you start, stop and configure them from here. The server connects out to this site (nothing to open on your network). Click <b>Add server</b>, then enter the code in Warhorn (tray icon, Pair with portal).</p>
+  <?php if (!empty($newPairing)): ?>
+    <div class="flash success">
+      <p><b>Pairing code</b> - shown only this once, valid until <?= t($newPairing['expires']) ?> (10 minutes), usable once:</p>
+      <div class="row">
+        <input id="paircode" readonly value="<?= h(substr($newPairing['code'], 0, 4) . '-' . substr($newPairing['code'], 4)) ?>" style="width: 11em; font-size: 1.4rem; letter-spacing: .12em; text-align: center; font-family: ui-monospace, Consolas, monospace" aria-label="Pairing code">
+        <button type="button" class="ghost sm" data-copy="paircode">Copy</button>
+      </div>
+    </div>
+  <?php endif; ?>
+  <?php if (!empty($agents)): ?>
+    <table class="tbl">
+      <tr><th>Server name</th><th>Last seen</th><th>Version</th><th>Emulators</th><th></th></tr>
+      <?php foreach ($agents as $ag): $seen = wh_ts($ag['last_seen']); $on = $seen !== null && $seen > time() - AGENT_OFFLINE_AFTER; ?>
+        <tr>
+          <td>
+            <form method="post" action="/account/servers/<?= (int)$ag['id'] ?>/rename" class="row" style="gap:6px">
+              <?= csrf_field() ?>
+              <input name="name" value="<?= h($ag['name']) ?>" maxlength="100" aria-label="Server name" style="max-width: 15em">
+              <button class="ghost sm" title="Rename this server">Rename</button>
+            </form>
+          </td>
+          <td><?php if ($seen === null): ?><span class="muted">never connected</span><?php else: ?><?= t(wh_utc($ag['last_seen']), 'ago') ?> <?= $on ? '<span class="chip">online</span>' : '<span class="chip warn">offline</span>' ?><?php endif; ?></td>
+          <td><?= $ag['version'] ? h($ag['version']) : '<span class="muted">—</span>' ?></td>
+          <td><?= (int)$ag['emus'] ?></td>
+          <td class="row end">
+            <form method="post" action="/account/servers/<?= (int)$ag['id'] ?>/remove" data-confirm="Remove server &quot;<?= h($ag['name']) ?>&quot;? Its bots disappear from the portal and the server is disconnected; pair it again to bring it back.">
+              <?= csrf_field() ?><button class="ghost sm danger">Remove server</button>
+            </form>
+          </td>
+        </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php else: ?>
+    <p class="muted">No servers yet.</p>
+  <?php endif; ?>
+  <form method="post" action="/account/servers" class="inline">
+    <?= csrf_field() ?>
+    <button class="primary">＋ Add server</button>
+  </form>
+</section>
+
 <section class="panel glass" id="tokens">
   <h2>API tokens</h2>
   <p class="muted">Let another app of yours (such as Warhorn) read every preset, your own schedules and your bots, including the Stop and Start times. A token is <b>read-only</b>: it can't change anything or press Start / Stop. Keep it secret like a password, and revoke it here if it leaks. The app sends it as <code>Authorization: Bearer &lt;token&gt;</code> to <code>/api/v1/…</code> on this site.</p>
@@ -30,18 +74,9 @@
       <p><b>Token "<?= h($newToken['name']) ?>" created.</b> Copy it now: it is shown only this once, and the site keeps no copy.</p>
       <div class="row">
         <input id="newtoken" readonly value="<?= h($newToken['token']) ?>" style="flex: 1; min-width: 260px; font-family: ui-monospace, Consolas, monospace" aria-label="New API token">
-        <button type="button" class="ghost sm" id="copytoken">Copy</button>
+        <button type="button" class="ghost sm" data-copy="newtoken">Copy</button>
       </div>
     </div>
-    <script>
-      document.getElementById('copytoken').addEventListener('click', e => {
-        const i = document.getElementById('newtoken');
-        i.select();
-        const done = () => { e.target.textContent = 'Copied'; };
-        if (navigator.clipboard) navigator.clipboard.writeText(i.value).then(done, () => { document.execCommand('copy'); done(); });
-        else { document.execCommand('copy'); done(); }
-      });
-    </script>
   <?php endif; ?>
   <?php if ($tokens): ?>
     <table class="tbl">

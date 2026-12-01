@@ -13,7 +13,7 @@ require dirname(__DIR__) . '/src/schedule.php';
 
 $sql = file_get_contents(APP_ROOT . '/sql/schema.sql');
 foreach (array_filter(array_map('trim', preg_split('/;\s*$/m', preg_replace('/^--.*$/m', '', $sql)))) as $stmt) db()->exec($stmt);
-q("INSERT INTO meta (k, v) VALUES ('schema_version', '5') ON DUPLICATE KEY UPDATE v = '5'");
+q("INSERT INTO meta (k, v) VALUES ('schema_version', '7') ON DUPLICATE KEY UPDATE v = '7'");
 echo "Schema OK\n";
 
 $args = array_slice($argv, 1);

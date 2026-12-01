@@ -171,8 +171,102 @@ CREATE TABLE IF NOT EXISTS api_tokens (
   CONSTRAINT fk_tok_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- v6: Warhorn PC agents (docs: ROK-BOT docs/warhorn-portal-integration.md, section 6a).
+-- agents: one row per paired PC. Only the SHA-256 of the agent token is kept ('rba_' + 43
+-- base64url characters). last_seen has millisecond precision on purpose: the heartbeat's
+-- rate limit (about 1 request per second) is an atomic UPDATE on it. watched_until is set by
+-- the portal pages that show the agent (heartbeat then answers pollSeconds 5 instead of 30).
+CREATE TABLE IF NOT EXISTS agents (
+  id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id        INT UNSIGNED NOT NULL,
+  name           VARCHAR(100) NOT NULL,
+  token_hash     CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  last_seen      DATETIME(3)  NULL,
+  version        VARCHAR(40)  NULL,
+  pc_json        TEXT         NULL,
+  watched_until  DATETIME     NULL,
+  created_at     DATETIME     NOT NULL,
+  UNIQUE KEY ux_agent_hash (token_hash),
+  INDEX ix_agent_user (user_id),
+  CONSTRAINT fk_agent_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- One-time pairing codes (8 characters, 10 minutes), stored hashed. Consumed by POST /api/agent/v1/pair.
+CREATE TABLE IF NOT EXISTS agent_pairing (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id     INT UNSIGNED NOT NULL,
+  code_hash   CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  expires_at  DATETIME NOT NULL,
+  used_at     DATETIME NULL,
+  INDEX ix_pair_hash (code_hash),
+  INDEX ix_pair_user (user_id),
+  CONSTRAINT fk_pair_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The emulators an agent reported in its last heartbeat (one tile each). shot_at = when the
+-- latest screenshot (var/shots/<agent>/<emu>.jpg) was stored, millisecond precision.
+CREATE TABLE IF NOT EXISTS agent_emulators (
+  agent_id    INT UNSIGNED NOT NULL,
+  emu_key     VARCHAR(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  state_json  TEXT     NULL,
+  updated_at  DATETIME NOT NULL,
+  shot_at     DATETIME(3) NULL,
+  PRIMARY KEY (agent_id, emu_key),
+  CONSTRAINT fk_emu_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Commands from the portal to an agent. queued -> sent (handed out by a heartbeat) -> done or
+-- failed (the agent's result). A command not fetched within 10 minutes becomes expired.
+CREATE TABLE IF NOT EXISTS agent_commands (
+  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  agent_id     INT UNSIGNED NOT NULL,
+  emu_key      VARCHAR(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  cmd          VARCHAR(30)  NOT NULL,
+  args_json    TEXT         NULL,
+  created_by   INT UNSIGNED NULL,
+  created_at   DATETIME     NOT NULL,
+  state        ENUM('queued','sent','done','failed','expired') NOT NULL DEFAULT 'queued',
+  result_json  TEXT         NULL,
+  done_at      DATETIME     NULL,
+  INDEX ix_cmd_agent (agent_id, state),
+  CONSTRAINT fk_cmd_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Key/value: schema_version, worker_heartbeat (UTC 'Y-m-d H:i:s'), worker_version.
 CREATE TABLE IF NOT EXISTS meta (
   k  VARCHAR(64) PRIMARY KEY,
   v  TEXT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------- schema v7: Warhorn configs (Phase A)
+-- Bot configs of a bot server (Warhorn agent): the agent uploads them (WebSocket `configs` message / heartbeat),
+-- the portal edits them and pushes `apply_settings`. source 'agent' = last write came from the server,
+-- 'portal' = an edit made here that the server has not confirmed yet (a pending edit is protected from the agent's
+-- uploads while its apply_settings command is queued/sent: the agent's version is then kept in conflict_json).
+-- base_json = the agent's settings before the pending portal edit (for "Discard my edit"). Rules: RokBotHub/AgentRules.cs
+-- DecideConfig + warhorn_config.php wh_config_decide (keep both in step).
+CREATE TABLE IF NOT EXISTS warhorn_configs (
+  id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  agent_id      INT UNSIGNED NOT NULL,
+  name          VARCHAR(80)  NOT NULL,
+  game_account  VARCHAR(40)  NULL,
+  account_json  TEXT         NULL,
+  settings_json MEDIUMTEXT   NOT NULL,
+  version       INT UNSIGNED NOT NULL DEFAULT 1,
+  hash          CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  updated_at    DATETIME     NOT NULL,
+  updated_by    INT UNSIGNED NULL,
+  source        ENUM('agent','portal') NOT NULL DEFAULT 'agent',
+  conflict_json MEDIUMTEXT   NULL,
+  base_json     MEDIUMTEXT   NULL,
+  UNIQUE KEY ux_whcfg (agent_id, name),
+  CONSTRAINT fk_whcfg_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- stats + marches ride inside the emulator state; apply_settings carries a full settings json.
+ALTER TABLE agent_emulators MODIFY COLUMN state_json MEDIUMTEXT NULL;
+ALTER TABLE agent_commands MODIFY COLUMN args_json MEDIUMTEXT NULL;
+ALTER TABLE agent_commands MODIFY COLUMN result_json MEDIUMTEXT NULL;
+-- Warhorn's loadout scan (GET .../presets) and character detection (GET .../characters/detected) ride along with a config upload.
+ALTER TABLE warhorn_configs ADD COLUMN IF NOT EXISTS presets_json MEDIUMTEXT NULL;
+ALTER TABLE warhorn_configs ADD COLUMN IF NOT EXISTS detected_json MEDIUMTEXT NULL;

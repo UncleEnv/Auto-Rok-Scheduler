@@ -21,7 +21,7 @@
     <?php if ($bot['state_message'] && $bot['state'] === 'error'): ?><p class="flash error"><?= h($bot['state_message']) ?></p><?php endif; ?>
     <div class="actions big" data-bot="<?= (int)$bot['id'] ?>">
       <?php foreach (['start' => ['▶', 'Start now', 'go'], 'stop' => ['■', 'Stop now', 'halt'], 'status' => ['⟳', 'Check status', 'ghost']] as $a => [$ic, $lbl, $cls]): ?>
-        <form method="post" action="/bots/<?= (int)$bot['id'] ?>/run" data-confirm="<?= $a === 'status' ? '' : h(ucfirst($a) . ' ' . $bot['name'] . ' now?') ?>">
+        <form method="post" action="/bots/<?= (int)$bot['id'] ?>/run">
           <?= csrf_field() ?><input type="hidden" name="action" value="<?= $a ?>">
           <button class="<?= $cls ?>"<?= $bot['busy'] ? ' disabled' : '' ?>><?= $ic ?> <?= $lbl ?></button>
         </form>

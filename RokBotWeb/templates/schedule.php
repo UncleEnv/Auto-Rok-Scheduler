@@ -40,7 +40,6 @@ $pastOnce = count($once) - count($upcomingOnce);
         </select>
         <button class="primary">Follow with this bot</button>
       </form>
-      <script>document.getElementById('followform').addEventListener('submit', e => { e.target.action = '/bots/' + document.getElementById('followbot').value + '/attach'; });</script>
     <?php endif; ?>
   </section>
 

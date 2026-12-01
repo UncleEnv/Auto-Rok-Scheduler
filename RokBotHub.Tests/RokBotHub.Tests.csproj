@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Offline checks of RokBotHub: the state rules (fixtures shared with warhorn.php) and the WebSocket hub against an in-memory
+       repository. No MariaDB, no network beyond loopback. Run: dotnet run (project RokBotHub.Tests) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\RokBotHub\RokBotHub.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -10,7 +10,12 @@ require dirname(__DIR__) . '/src/crypto.php';
 require dirname(__DIR__) . '/src/schedule.php';
 require dirname(__DIR__) . '/src/routes.php';
 require dirname(__DIR__) . '/src/api.php';
+require dirname(__DIR__) . '/src/warhorn.php';
+require dirname(__DIR__) . '/src/warhorn_config.php';
+require dirname(__DIR__) . '/src/warhorn_data.php';
 
+// 2026-11-30: no inline script anywhere (JSON data blocks are not executed); inline STYLE attributes are still used by the templates.
+header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'");
 header('X-Frame-Options: DENY');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
@@ -25,6 +30,16 @@ if ($path === '/api/v1' || str_starts_with($path, '/api/v1/')) {
         api_dispatch($method, $path);
     } catch (Throwable $e) {
         error_log('[rokbot api] ' . $e);
+        api_error(500, 'server_error', 'Something went wrong; the error was logged.');
+    }
+}
+
+// The Warhorn PC agent API (src/warhorn.php): agent-token auth, no session, no CSRF, JSON errors.
+if ($path === '/api/agent/v1' || str_starts_with($path, '/api/agent/v1/')) {
+    try {
+        agent_api_dispatch($method, $path);
+    } catch (Throwable $e) {
+        error_log('[rokbot agent api] ' . $e);
         api_error(500, 'server_error', 'Something went wrong; the error was logged.');
     }
 }

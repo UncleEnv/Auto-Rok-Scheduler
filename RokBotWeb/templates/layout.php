@@ -2,7 +2,7 @@
 /** @var string $content @var ?array $user @var array $flashes @var string $title */
 $path = rtrim(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) ?: '/', '/') ?: '/';
 $nav = function (string $href, string $label) use ($path): string {
-    $active = $href === '/' ? $path === '/' || str_starts_with($path, '/bots') : str_starts_with($path, $href);
+    $active = $href === '/' ? $path === '/' || str_starts_with($path, '/bots') || str_starts_with($path, '/warhorn') : str_starts_with($path, $href);
     return '<a href="' . $href . '"' . ($active ? ' class="on"' : '') . '>' . $label . '</a>';
 };
 ?><!doctype html>
@@ -21,8 +21,10 @@ $nav = function (string $href, string $label) use ($path): string {
 <?php if ($user): ?>
 <header class="top glass">
   <a class="brand" href="/"><img src="/assets/icon.svg" alt=""><span>RoK Bot<b>Portal</b></span></a>
-  <nav>
+  <button type="button" class="navtoggle ghost sm" id="navtoggle" aria-label="Menu" aria-expanded="false" aria-controls="mainnav">☰</button>
+  <nav id="mainnav">
     <?= $nav('/', 'My bots') ?>
+    <?php if ((string)(config()['warhorn_data']['url'] ?? '') !== ''): /* hidden until the Warhorn data service is set up on this server */ ?><?= $nav('/stats', 'Statistics') ?><?php endif; ?>
     <?= $nav('/schedules', 'Schedules') ?>
     <?php if (is_admin($user)): ?>
       <span class="sep"></span>

@@ -6,10 +6,13 @@
 #   deploy.ps1 -Site                      # lint, then copy RokBotWeb (never config\ or var\)
 #   deploy.ps1 -Worker                    # stop service, swap RokBotWorker.exe, start
 #   deploy.ps1 -Site -Worker -Migrate     # full: lint, DB backup, stop, copy, setup.php, start
+#   deploy.ps1 -Hub                       # stop the RokBotHub service (agent WebSocket hub), swap RokBotHub.exe, start, health check
 #
-# -Worker expects a fresh `dotnet publish` in RokBotWorker\bin\publish (see SKILL.md).
+# -Worker expects a fresh `dotnet publish` in RokBotWorker\bin\publish, -Hub one in RokBotHub\bin\publish (see SKILL.md).
+# -Hub needs the service to exist (first time: RokBotHub\deploy\install-hub.ps1 on the server). It is independent of jobs and schedule
+# slots: a hub restart only drops the agents' WebSockets for ~1 s (they reconnect; HTTPS polling covers the gap), so no -Force needed.
 # Every run ends with an HTTPS smoke check and drops the share mapping.
-param([switch]$Preflight, [switch]$LintOnly, [switch]$Site, [switch]$Worker, [switch]$Migrate, [switch]$Force)
+param([switch]$Preflight, [switch]$LintOnly, [switch]$Site, [switch]$Worker, [switch]$Hub, [switch]$Migrate, [switch]$Force, [switch]$BackupOnly)
 $ErrorActionPreference = 'Continue'
 $ark = Join-Path $env:USERPROFILE '.claude\skills\arkserv\scripts'
 . (Join-Path $ark 'ark-common.ps1')
@@ -88,14 +91,26 @@ Remove-Item C:\Tools\portal-stage -Recurse -Force
 }
 
 # ---------------------------------------------------------------- backup + stop
-if ($Migrate) {
-    Invoke-Remote 'backup' (@"
+if ($Migrate -or $BackupOnly) {
+    # FIXED 2026-11-30: mariadb-dump rejects the option file's `database=` line and needs the DB name as an argument
+    # (it printed its usage and left a 0-byte file, and -Migrate carried on without a backup). Now: strip that line,
+    # pass the name, and stop the deploy when the dump is smaller than 1 KB.
+    $b = Invoke-Remote 'backup' (@"
 $dbOpt
+(Get-Content `$opt) | Where-Object { `$_ -notmatch '^database=' } | Set-Content `$opt -Encoding ASCII
 `$dump = "C:\www\auto-rok\var\backup-`$(Get-Date -Format yyyyMMdd-HHmmss).sql"
-& 'C:\Program Files\MariaDB 10.11\bin\mariadb-dump.exe' "--defaults-extra-file=`$opt" --single-transaction --result-file=`$dump 2>&1 | Out-String
+& 'C:\Program Files\MariaDB 10.11\bin\mariadb-dump.exe' "--defaults-extra-file=`$opt" --single-transaction "--result-file=`$dump" `$cfg.db.name 2>&1 | Select-Object -First 5 | Out-String
 Remove-Item `$opt -Force
-"db backup: `$dump (`$((Get-Item `$dump).Length) bytes)"
+`$len = if (Test-Path `$dump) { (Get-Item `$dump).Length } else { 0 }
+"db backup: `$dump (`$len bytes)"
+if (`$len -lt 1024) { 'BACKUP FAILED' }
 "@)
+    $b
+    if (($b | Out-String) -match 'BACKUP FAILED') {
+        'deploy stopped: the DB backup failed (nothing was stopped, copied or migrated)'
+        Disconnect-ArkShare $server; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; exit 1
+    }
+    if ($BackupOnly) { Disconnect-ArkShare $server; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; exit 0 }
 }
 if ($Worker -or $Migrate) {
     Invoke-Remote 'stop' "& 'C:\Tools\nssm-2.24\win64\nssm.exe' stop RokBotWorker 2>&1 | Out-Null; ""worker: `$((Get-Service RokBotWorker).Status)"""
@@ -113,6 +128,34 @@ if ($Worker) {
     else {
         Copy-Item $exe "$unc\Program Files\RokBot\" -Force
         "worker exe: $((Get-Item "$unc\Program Files\RokBot\RokBotWorker.exe").LastWriteTime) (local build $((Get-Item $exe).LastWriteTime))"
+    }
+}
+
+# ---------------------------------------------------------------- hub (agent WebSocket service; independent of the worker)
+if ($Hub) {
+    $hubExe = Join-Path $repo 'RokBotHub\bin\publish\RokBotHub.exe'
+    if (-not (Test-Path $hubExe)) { "STOP: no published exe at $hubExe - run dotnet publish RokBotHub first (see SKILL.md)." }
+    else {
+        Invoke-Remote 'hub-stop' @'
+if (Get-Service RokBotHub -ErrorAction SilentlyContinue) {
+    & 'C:\Tools\nssm-2.24\win64\nssm.exe' stop RokBotHub 2>&1 | Out-Null
+    # FIXED 2026-11-30: the graceful stop takes up to ~15 s (StopPending) and the exe stayed locked -> wait for Stopped
+    $t = 0; while ((Get-Service RokBotHub).Status -ne 'Stopped' -and $t -lt 40) { Start-Sleep -Seconds 1; $t++ }
+    "hub: $((Get-Service RokBotHub).Status) after $t s"
+}
+else { 'hub: service not installed yet - run RokBotHub\deploy\install-hub.ps1 on the server after this copy' }
+'@
+        Copy-Item $hubExe "$unc\Program Files\RokBot\" -Force
+        "hub exe: $((Get-Item "$unc\Program Files\RokBot\RokBotHub.exe").LastWriteTime) (local build $((Get-Item $hubExe).LastWriteTime))"
+        Invoke-Remote 'hub-start' @'
+if (Get-Service RokBotHub -ErrorAction SilentlyContinue) {
+    & 'C:\Tools\nssm-2.24\win64\nssm.exe' start RokBotHub 2>&1 | Out-Null
+    Start-Sleep -Seconds 6
+    "hub: $((Get-Service RokBotHub).Status)"
+    try { 'health: ' + (Invoke-RestMethod 'http://127.0.0.1:5090/health' -TimeoutSec 5 | ConvertTo-Json -Compress) } catch { "health FAILED: $($_.Exception.Message)" }
+    Get-Content 'C:\ProgramData\RokBot\logs\hub-stdout.log' -Tail 3 -ErrorAction SilentlyContinue
+}
+'@
     }
 }
 
