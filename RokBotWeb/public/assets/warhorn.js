@@ -678,6 +678,19 @@
     const cmr = () => (isObj(draft.city_management) ? draft.city_management : { enabled: false, interval_minutes: 240, tasks: {} });
     const cmw = () => { if (!isObj(draft.city_management)) draft.city_management = { enabled: false, interval_minutes: 240, tasks: {} }; if (!isObj(draft.city_management.tasks)) draft.city_management.tasks = {}; return draft.city_management; };
 
+    // fort_build (bot setting; account level). Read view never touches the draft; the writer creates the block in change handlers only.
+    const FB0 = Object.freeze({ enabled: false, slot_id: 4, commander_mode: 'preset', earliest_send_utc: 18, send_margin_min: 30, recall_fallback: true, recall_margin_min: 15, characters: [] });
+    const fbr = () => (isObj(draft.fort_build) ? { ...FB0, ...draft.fort_build } : FB0);
+    const fbw = () => { if (!isObj(draft.fort_build)) draft.fort_build = clone(FB0); return draft.fort_build; };
+    const fbSlots = () => slotsView(draft).map((m, i) => ({ m, i })).filter(({ m }) => m.enabled !== false && m.resource_type !== 'gold_ml');
+    const fbChars = () => {
+      const seen = new Set(), out = [];
+      const add = (n) => { const k = norm(n); if (k && !seen.has(k)) { seen.add(k); out.push(String(n)); } };
+      rows().forEach((r) => add(r.label));
+      starOf().forEach((c) => add(c.name));
+      return out;
+    };
+
     // ---------------------------------------------------------------- Warhorn's loadout scan + detected characters (shipped with the config)
     const scanKeys = (raw) => (!isObj(raw) || raw.groups ? [] : Object.keys(raw).filter((k) => isObj(raw[k]) && raw[k].groups));
     function pickScanKey(raw, prefer) {
@@ -734,6 +747,13 @@
         const idx = cs.map((c) => c.slot_index);
         if (new Set(idx).size !== idx.length) errs.push('Duplicate character slots');
         if (idx.some((i) => !Number.isInteger(i) || i < 0)) errs.push('Character slot must be a non-negative number');
+      }
+      if (isObj(s.fort_build) && s.fort_build.enabled) {
+        const fb = fbr();
+        if (!fbSlots().some(({ i }) => i === Math.trunc(+fb.slot_id))) errs.push('Fort building: pick an enabled march that is not Gold ML');
+        const h = +fb.earliest_send_utc;
+        if (!Number.isInteger(h) || h < 0 || h > 23) errs.push('Fort building: earliest send hour must be 0-23');
+        [['send_margin_min', 'send margin'], ['recall_margin_min', 'recall margin']].forEach(([k, n]) => { const v = +fb[k]; if (!Number.isFinite(v) || v < 0 || v > 180) errs.push(`Fort building: ${n} must be 0-180 minutes`); });
       }
       if (s.city_management && +s.city_management.interval_minutes <= 0) errs.push('City interval must be positive');
       rows().forEach((r) => {
@@ -1038,6 +1058,35 @@
           <button type="button" class="primary sm" data-act="city-run" ${cityBlock() ? `disabled title="${esc(cityBlock())}"` : ''}>Run ${citySel.size || ''} selected now</button></div>
         <p class="hint">Runs the ticked tasks once on the current character (like Warhorn's City tab). The result appears in the bot's log and under Recent commands.</p></section>`;
     }
+    function fortHtml() {
+      const fb = fbr();
+      const auto = selMode(draft) === 'auto';
+      const slots = fbSlots();
+      const cur = Math.trunc(+fb.slot_id);
+      const opts = slots.map(({ m, i }) => `<option value="${i}" ${i === cur ? 'selected' : ''}>March ${i + 1} — ${esc(resLabel(m.resource_type))}${auto ? '' : ` (${esc(cap1(colorOf(m)))} ${numOf(m, i)})`}</option>`);
+      if (!slots.some(({ i }) => i === cur)) opts.unshift(`<option value="${esc(cur)}" selected>March ${esc(cur + 1)} — not available (pick another)</option>`);
+      const names = fbChars();
+      const picked = new Set((Array.isArray(fb.characters) ? fb.characters : []).map(norm));
+      const dis = fb.enabled ? '' : 'disabled';
+      return `<section class="card glass wh-sec span2" aria-labelledby="h-fort"><header><h3 id="h-fort">Fort building</h3><span class="spacer"></span>${badge(changedIn(['fort_build']))}</header>
+        <p class="hint">Sends the chosen march with 1 troop to the alliance fortress under construction in the last round before 00:00 UTC, so it earns tomorrow's 20,000 building credits overnight. That march skips its last evening gather.</p>
+        <div class="row wrapx">${sw('f-fb', !!fb.enabled, 'Enable fort building')}</div>
+        <div class="row wrapx">
+          <div class="field"><label class="lbl" for="f-fbslot">March used</label>
+            <select id="f-fbslot" ${dis}>${opts.join('')}</select></div>
+          <div class="field"><label class="lbl" for="f-fbmode">Commanders</label>
+            <select id="f-fbmode" ${dis}><option value="preset" ${fb.commander_mode !== 'auto' ? 'selected' : ''}>Preset's commanders</option><option value="auto" ${fb.commander_mode === 'auto' ? 'selected' : ''}>Auto (game picks idle commanders)</option><option value="roster" disabled>Pick from roster — coming soon</option></select></div>
+        </div>
+        <div class="row wrapx">
+          <label>Earliest send (UTC hour) <input class="num" type="number" min="0" max="23" step="1" id="f-fbhour" value="${esc(fb.earliest_send_utc)}" ${dis}></label>
+          <label>Send in the last round before reset/stop — margin (minutes) <input class="num" type="number" min="0" max="180" step="5" id="f-fbmargin" value="${esc(fb.send_margin_min)}" ${dis}></label>
+        </div>
+        <div class="row wrapx">${sw('f-fbrecall', !!fb.recall_fallback, "Recall at 20k if the officer bot hasn't kicked it", { disabled: !fb.enabled })}
+          <label>Recall margin (minutes) <input class="num" type="number" min="0" max="180" step="5" id="f-fbrmargin" value="${esc(fb.recall_margin_min)}" ${dis}></label></div>
+        <div class="field"><span class="lbl">Characters</span>
+          ${names.length ? `<div class="row wrapx">${names.map((n) => sw(`f-fbc-${norm(n).replace(/[^a-z0-9]+/g, '-')}`, picked.has(norm(n)), esc(n), { disabled: !fb.enabled, attrs: `data-fbc="${esc(n)}"` })).join('')}</div>` : '<span class="muted small">No characters known yet.</span>'}
+          <span class="hint">None ticked = all characters.</span></div></section>`;
+    }
     function captchaHtml() {
       const cap = isObj(draft.captcha) ? draft.captcha : {};
       const keyState = captchaKey ? 'a new key will be saved' : clearKey ? 'the stored key will be removed' : hasKey ? 'a key is stored' : 'no key stored';
@@ -1068,7 +1117,7 @@
         <div class="kv">${items.map(([k, v]) => `<span>${esc(k)}</span><span>${esc(v)}</span>`).join('')}<span>Version</span><span>${esc(boot.version)} <span class="muted small">${boot.source === 'portal' ? 'edited here, waiting for the server' : 'from the server'}</span></span></div>
         <p class="hint">Emulator, instance, ADB port and the game account are set on the bot server (Warhorn → Manage accounts).</p></section>`;
     }
-    const settingsHtml = () => `<div class="wh-grid">${charactersHtml()}${cityHtml()}${captchaHtml()}${featuresHtml()}${connectionHtml()}</div>`;
+    const settingsHtml = () => `<div class="wh-grid">${charactersHtml()}${cityHtml()}${fortHtml()}${captchaHtml()}${featuresHtml()}${connectionHtml()}</div>`;
 
     // ---------------------------------------------------------------- save bar
     function noteHtml() {
@@ -1129,9 +1178,21 @@
         case 'f-settle': mcw().settle_after_switch_s = numv(t.value, 5); break;
         case 'f-cm': cmw().enabled = t.checked; break;
         case 'f-cmint': cmw().interval_minutes = numv(t.value, 240); break;
+        case 'f-fb': fbw().enabled = t.checked; break;
+        case 'f-fbslot': fbw().slot_id = Math.max(0, Math.trunc(numv(t.value, 4))); break;
+        case 'f-fbmode': fbw().commander_mode = t.value === 'auto' ? 'auto' : 'preset'; break;
+        case 'f-fbhour': fbw().earliest_send_utc = Math.trunc(numv(t.value, 18)); break;
+        case 'f-fbmargin': fbw().send_margin_min = Math.trunc(numv(t.value, 30)); break;
+        case 'f-fbrecall': fbw().recall_fallback = t.checked; break;
+        case 'f-fbrmargin': fbw().recall_margin_min = Math.trunc(numv(t.value, 15)); break;
         default:
           if (t.dataset.feat !== undefined) { if (safeKey(t.dataset.feat)) s.features = { ...(isObj(s.features) ? s.features : {}), [t.dataset.feat]: t.checked }; }
           else if (t.dataset.task !== undefined) { if (safeKey(t.dataset.task)) cmw().tasks[t.dataset.task] = t.checked; }
+          else if (t.dataset.fbc !== undefined) {
+            const f = fbw(), n = norm(t.dataset.fbc);
+            const keep = (Array.isArray(f.characters) ? f.characters : []).filter((x) => norm(x) !== n);
+            f.characters = t.checked ? [...keep, t.dataset.fbc] : keep;
+          }
           else if (t.dataset.pick !== undefined) { t.checked ? citySel.add(t.dataset.pick) : citySel.delete(t.dataset.pick); }
           else if (t.dataset.en !== undefined) { const o = setupObj(); if (o && !setupLocked()) { ensureSlots(o); o.march_slots[slotSel].enabled = t.checked; } }
           else if (t.dataset.pn !== undefined) { const o = setupObj(); if (o) { ensureSlots(o); o.march_slots[slotSel].preset_number = Math.max(1, Math.trunc(+t.value) || 1); } }
