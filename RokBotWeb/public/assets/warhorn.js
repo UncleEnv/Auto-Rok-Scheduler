@@ -679,7 +679,7 @@
     const cmw = () => { if (!isObj(draft.city_management)) draft.city_management = { enabled: false, interval_minutes: 240, tasks: {} }; if (!isObj(draft.city_management.tasks)) draft.city_management.tasks = {}; return draft.city_management; };
 
     // fort_build (bot setting; account level). Read view never touches the draft; the writer creates the block in change handlers only.
-    const FB0 = Object.freeze({ enabled: false, slot_id: 4, commander_mode: 'preset', earliest_send_utc: 18, send_margin_min: 30, recall_fallback: true, recall_margin_min: 15, characters: [] });
+    const FB0 = Object.freeze({ enabled: false, slot_id: 4, commander_mode: 'preset', send_margin_min: 30, recall_fallback: true, recall_margin_min: 15, characters: [] });
     const fbr = () => (isObj(draft.fort_build) ? { ...FB0, ...draft.fort_build } : FB0);
     const fbw = () => { if (!isObj(draft.fort_build)) draft.fort_build = clone(FB0); return draft.fort_build; };
     const fbSlots = () => slotsView(draft).map((m, i) => ({ m, i })).filter(({ m }) => m.enabled !== false && m.resource_type !== 'gold_ml');
@@ -751,8 +751,6 @@
       if (isObj(s.fort_build) && s.fort_build.enabled) {
         const fb = fbr();
         if (!fbSlots().some(({ i }) => i === Math.trunc(+fb.slot_id))) errs.push('Fort building: pick an enabled march that is not Gold ML');
-        const h = +fb.earliest_send_utc;
-        if (!Number.isInteger(h) || h < 0 || h > 23) errs.push('Fort building: earliest send hour must be 0-23');
         [['send_margin_min', 'send margin'], ['recall_margin_min', 'recall margin']].forEach(([k, n]) => { const v = +fb[k]; if (!Number.isFinite(v) || v < 0 || v > 180) errs.push(`Fort building: ${n} must be 0-180 minutes`); });
       }
       if (s.city_management && +s.city_management.interval_minutes <= 0) errs.push('City interval must be positive');
@@ -1069,7 +1067,7 @@
       const picked = new Set((Array.isArray(fb.characters) ? fb.characters : []).map(norm));
       const dis = fb.enabled ? '' : 'disabled';
       return `<section class="card glass wh-sec span2" aria-labelledby="h-fort"><header><h3 id="h-fort">Fort building</h3><span class="spacer"></span>${badge(changedIn(['fort_build']))}</header>
-        <p class="hint">Sends the chosen march with 1 troop to the alliance fortress under construction in the last round before 00:00 UTC, so it earns tomorrow's 20,000 building credits overnight. That march skips its last evening gather.</p>
+        <p class="hint">Sends the chosen march with 1 troop to the alliance fortress under construction in the last round before 00:00 UTC (or before the schedule stops), else in the first round after 00:00, so it earns tomorrow's 20,000 building credits overnight. That march skips its last evening gather.</p>
         <div class="row wrapx">${sw('f-fb', !!fb.enabled, 'Enable fort building')}</div>
         <div class="row wrapx">
           <div class="field"><label class="lbl" for="f-fbslot">March used</label>
@@ -1078,7 +1076,6 @@
             <select id="f-fbmode" ${dis}><option value="preset" ${fb.commander_mode !== 'auto' ? 'selected' : ''}>Preset's commanders</option><option value="auto" ${fb.commander_mode === 'auto' ? 'selected' : ''}>Auto (game picks idle commanders)</option><option value="roster" disabled>Pick from roster — coming soon</option></select></div>
         </div>
         <div class="row wrapx">
-          <label>Earliest send (UTC hour) <input class="num" type="number" min="0" max="23" step="1" id="f-fbhour" value="${esc(fb.earliest_send_utc)}" ${dis}></label>
           <label>Send in the last round before reset/stop — margin (minutes) <input class="num" type="number" min="0" max="180" step="5" id="f-fbmargin" value="${esc(fb.send_margin_min)}" ${dis}></label>
         </div>
         <div class="row wrapx">${sw('f-fbrecall', !!fb.recall_fallback, "Recall at 20k if the officer bot hasn't kicked it", { disabled: !fb.enabled })}
@@ -1181,7 +1178,6 @@
         case 'f-fb': fbw().enabled = t.checked; break;
         case 'f-fbslot': fbw().slot_id = Math.max(0, Math.trunc(numv(t.value, 4))); break;
         case 'f-fbmode': fbw().commander_mode = t.value === 'auto' ? 'auto' : 'preset'; break;
-        case 'f-fbhour': fbw().earliest_send_utc = Math.trunc(numv(t.value, 18)); break;
         case 'f-fbmargin': fbw().send_margin_min = Math.trunc(numv(t.value, 30)); break;
         case 'f-fbrecall': fbw().recall_fallback = t.checked; break;
         case 'f-fbrmargin': fbw().recall_margin_min = Math.trunc(numv(t.value, 15)); break;

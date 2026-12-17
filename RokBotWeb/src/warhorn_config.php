@@ -389,6 +389,7 @@ function wh_settings_check(array $s): array
                 if (!is_array($fb['characters']) || !array_is_list($fb['characters'])) $errs[] = 'Fort building: characters must be a list';
                 else $fb['characters'] = array_map(fn($c) => (string)$c, $fb['characters']);
             }
+            unset($fb['earliest_send_utc']);   // retired 2026-12-17: the bot computes the last opportunity itself
             if (!empty($fb['enabled'])) {
                 $sid = wh_num($fb['slot_id'] ?? 4);
                 $n = (int)(wh_num($s['num_marches'] ?? 1) ?? 1);
@@ -398,8 +399,6 @@ function wh_settings_check(array $s): array
                     $slot = $slots[(int)$sid] ?? null;   // a slot not stored yet is the default (enabled food) one
                     if ($slot !== null && (!is_array($slot) || ($slot['enabled'] ?? true) === false || ($slot['resource_type'] ?? '') === 'gold_ml')) $errs[] = 'Fort building: pick an enabled march that is not Gold ML';
                 }
-                $h = wh_num($fb['earliest_send_utc'] ?? 18);
-                if ($h === null || $h != (int)$h || $h < 0 || $h > 23) $errs[] = 'Fort building: earliest send hour must be 0-23';
                 foreach (['send_margin_min' => 30, 'recall_margin_min' => 15] as $k => $d) {
                     $v = wh_num($fb[$k] ?? $d);
                     if ($v === null || $v < 0 || $v > 180) $errs[] = 'Fort building: ' . str_replace('_', ' ', $k) . ' must be 0-180';
