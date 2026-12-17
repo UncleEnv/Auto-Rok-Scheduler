@@ -196,3 +196,46 @@ with agent 1 data, seeds recOwner/recOther + agent id 1; SHOTS=<dir>, VERBOSE=1)
   bot page), deep links `#/recommendations/<acct>/<gov>`, Warhorn's display font.
 - Smoke simulates "data service down" in the browser (CDP Fetch 502) so the shared service / config.json are never touched. Phone screenshots: cap the clip
   height (a 9000+ px captureBeyondViewport hung headless Edge).
+
+## Warhorn v2 Phase C - Manage accounts (2026-12-01, built locally, NOT deployed; APP_VERSION untouched)
+- Page `/warhorn/<agent>/accounts` (owner or admin; reached from Account > Servers and the bot page header). Code: `src/warhorn_accounts.php` (required from `public/index.php`, routed first in `warhorn_dispatch`), `templates/warhorn_accounts.php`, `public/assets/wh-accounts.{js,css}`. Routes: `GET .../accounts/data` (JSON), `POST .../accounts/cmd` (JSON `{op: create|update|remove|bind|unbind, ...}` + `X-CSRF-Token`), `GET .../accounts/result/<cmd>`. JSON routes answer 401/403/404 as JSON (`wh_acct_agent`), never the HTML error page.
+- Commands are server-level: queued under emu_key `server`, cmd `account_create|account_update|account_remove|game_account_bind|game_account_unbind` (const `WH_ACCT_COMMANDS`; deliberately NOT in `AGENT_USER_COMMANDS`, which is what the per-emulator `/cmd` accepts). Args: see ROK-BOT `warhorn/CONTRACT.md` "Phase C: account management". Validation mirrors Warhorn's form (name 1-60, no control chars, not `*`/`warhorn`; type ldplayer|bluestacks; port 1-65535; vm `[A-Za-z0-9_-]`), plus busy-bot / last-account / name-taken / key-bound-elsewhere pre-checks; the agent validates again. Limit 60 changes per hour per member and per server.
+- Data: accounts = `warhorn_configs` rows (account_json: type/host/port/vm); bot state from the tile whose `bot.config` = the account; game accounts = data service `/api/game-accounts?agents=<id>` merged with every config's `detected_json.game_accounts` (provisional `ga-r...` never offered).
+- The hub only upserts configs, so a finished remove / rename deletes the stale `warhorn_configs` row of the old name (`wh_acct_reconcile`, only rows not re-uploaded since). KNOWN GAP: an account removed in Warhorn's own UI stays listed here until removed from the portal (hub does not prune on a full `configs` message).
+- Tests: `smoke-wh-accounts.mjs` (109; agent id 8/9, members `acct*`, SHOTS=<dir> screenshots).
+- Review fix L1: create / rename are also refused (409) when the new name equals another config's name UNDER THE DB COLLATION (`wh_acct_collisions()` = `SELECT name FROM warhorn_configs WHERE agent_id=? AND name=?`,
+  utf8mb4_unicode_ci = case + accent insensitive; the hub upserts by `name = @n`, so such a pair would be one row), and a rename that only changes the case / accents of the account's own name is refused.
+
+## Warhorn v2 Phase C: Logs tab + Diagnostics page (2026-12-01, built locally, NOT deployed)
+Code: `RokBotWeb/src/warhorn_diag.php` (all routes + cleaning; hooks in warhorn.php: `agent_result_data` payload, heartbeat pc -> `wh_diag_apply_pc`, `wh_diag_route` in
+`warhorn_dispatch`, logs rows excluded from the 300/h limit), `templates/warhorn_diag.php`, `public/assets/wh-logs.js`, `wh-diag.js`, `wh-diag.css` (`.whl*` / `.whd*`);
+hub `RokBotHub/AgentPayload.cs` + `AgentRules` (result `payload`, `pc_json.diagnostics`; 130 hub checks). Contract: ROK-BOT `warhorn/CONTRACT.md` "Portal diagnostics".
+- Logs tab on the bot page: `GET /warhorn/<agent>/<emu>/logs?lines&level[&fresh=1|&id=]` queues the agent `logs` command (one per emulator; a finished answer < 5 s is shared, `fresh=1` = Refresh
+  skips that; finished `logs` rows are deleted before a new one, so auto-refresh every 10 s never piles up rows). Offline -> `{state:'offline'}` plain message. Owner / admin only.
+- Diagnostics: `/warhorn/<agent>/diagnostics` (+ `/status` JSON, `/cmd` JSON POST with X-CSRF-Token, `/health` ADMIN only). Server-level commands use emu_key `diagnostics`; preconditions known from the last
+  state are refused in the agent's wording, the agent re-checks. Admin section = data service `/health` subset + `/wh/api/d/storage` (never requested for members). Links: Account > Servers and the bot page header.
+- Gotcha: shell heredocs / sed collapsed backslashes and upper-cased `\u` in this session - write regexes / Windows paths with the Edit/Write tools.
+- Review fixes: one `logs` command per server+emulator every 3 s (`WH_LOGS_MIN_GAP`, 429 + `Retry-After: 3`, judged by the LAST command's `created_at` - the old row-count check never fired because finished rows
+  are deleted first; `wh-logs.js` waits 3.2 s between requests so the UI never sees it); the My bots tile's "Queued" chips ignore `logs` (read-only). The agent sends a fresh `diagnostics` block at once after a diagnostics command.
+- Test: `node .claude/skills/portal-local-test/scripts/smoke-wh-diag.mjs` (77 checks; agent id 7, members `diag*`; SHOTS default `C:/tmp/lab/phasec`).
+
+## Agent sign-in pairing (2026-12-01, built locally, NOT deployed / NOT migrated to schema v8)
+A bot server (Warhorn's new tray-first agent window, ROK-BOT `warhorn/CONTRACT.md` "Agent window + sign-in pairing") links itself to a member's account with
+username + password instead of a one-time code: `POST /api/agent/v1/pair-login` `{username, password, serverName, machineId, pc?}` -> `{agentId, token, name, username, pollSeconds, serverTime}`.
+- Code: `RokBotWeb/src/warhorn_login.php` (required from `public/index.php`; routed in `agent_api_dispatch`, no token needed), `auth_check_credentials()` in `src/routes.php` = the web
+  login's credential check + throttling extracted so `do_login` and pair-login share ONE rule set (10 failed attempts per IP per 15 min -> 429 + `Retry-After: 900`; failures recorded as
+  ip + username; disabled / unknown / wrong all answer the same 401 "Wrong username or password."; the IP counter is shared with the web login, but NOT with the code pairing's `agent-pair` rows).
+  Review fixes (2026-12-01): the attempt row is inserted BEFORE it is counted (a parallel burst cannot exceed 10; a throttled attempt deletes its own row); a success deletes only THIS ip + THIS
+  username (never other usernames' failures, never `agent-pair` rows) and leaves a marker row `username='ok:<user>'` (30 days); a per-username cap of 30 failures per hour from any IP -> 429, EXEMPT for IPs
+  with a marker (the owner cannot be locked out by someone guessing); IPv6 clients are keyed by their /64 (`auth_ip_key()`, also used for `agent-pair`); `password_verify` always runs (a fixed dummy
+  bcrypt hash when the user does not exist / is disabled = no timing enumeration). The hub re-check (`AgentStillValidAsync(agentId, tokenHash)`) also compares `agents.token_hash`, so a ROTATED token ends the
+  old open WebSocket at the next re-check (30 s).
+- Schema v8 (idempotent, in `sql/schema.sql`): `agents.machine_id VARCHAR(64) NULL` + index `(user_id, machine_id)`. Same member + same `machineId` -> that agent's token is ROTATED
+  (old token dead at once, same agent id, the portal-side name kept = a rename on the portal wins); another machineId -> a new row (limit `AGENT_MAX_PER_USER` -> 409, a re-link of an
+  existing machine still works at the limit). Only the SHA-256 of the token is stored. A live hub WebSocket opened with the OLD token is dropped at the next validity re-check (token_hash compare).
+- Secrets: JSON over HTTPS, no session, no CSRF cookie. The password parameter is `#[\SensitiveParameter]`, the handler logs `class: message` only (never the exception object, whose trace
+  can carry call arguments when `zend.exception_ignore_args=Off`), nothing about the password is ever written. Activity: `bot_log(NULL, 'info', "Bot server X linked|re-linked by sign-in ...")`
+  (NULL bot id: only visible in the admin "all" activity view).
+- Test: `node .claude/skills/portal-local-test/scripts/smoke-wh-pairlogin.mjs` (52 checks; members `plmember/plother/pldisabled/plmany`, deletes them afterwards; the lockout part clears the
+  127.0.0.1 `login_attempts` rows when done; starts a private `php -S` on :8097 with `error_log` + `exception_ignore_args=Off` to prove no password reaches the PHP error log).
+  Apply the schema to the local stack with `php bin/setup.php` (the running stack needs it once).

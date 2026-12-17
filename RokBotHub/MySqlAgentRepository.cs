@@ -124,10 +124,12 @@ public sealed class MySqlAgentRepository(string connectionString) : IAgentReposi
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    public async Task<bool> AgentStillValidAsync(long agentId, CancellationToken ct)
+    public async Task<bool> AgentStillValidAsync(long agentId, string tokenHash, CancellationToken ct)
     {
         await using var c = await OpenAsync(ct);
-        await using var cmd = Cmd(c, "SELECT u.active FROM agents a JOIN users u ON u.id = a.user_id WHERE a.id = @a", ("@a", agentId));
+        await using var cmd = tokenHash.Length == 0
+            ? Cmd(c, "SELECT u.active FROM agents a JOIN users u ON u.id = a.user_id WHERE a.id = @a", ("@a", agentId))
+            : Cmd(c, "SELECT u.active FROM agents a JOIN users u ON u.id = a.user_id WHERE a.id = @a AND a.token_hash = @h", ("@a", agentId), ("@h", tokenHash));
         return await cmd.ExecuteScalarAsync(ct) is { } v && Convert.ToInt32(v) == 1;
     }
 

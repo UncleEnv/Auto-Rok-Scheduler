@@ -50,6 +50,8 @@
           <td><?= $ag['version'] ? h($ag['version']) : '<span class="muted">—</span>' ?></td>
           <td><?= (int)$ag['emus'] ?></td>
           <td class="row end">
+            <a class="btn ghost sm" href="/warhorn/<?= (int)$ag['id'] ?>/accounts" title="Add, edit and remove the accounts (bot setups) of this server">Manage accounts</a>
+            <a class="btn ghost sm" href="/warhorn/<?= (int)$ag['id'] ?>/diagnostics" title="Packet capture, storage, data link and static data of this server">Diagnostics</a>
             <form method="post" action="/account/servers/<?= (int)$ag['id'] ?>/remove" data-confirm="Remove server &quot;<?= h($ag['name']) ?>&quot;? Its bots disappear from the portal and the server is disconnected; pair it again to bring it back.">
               <?= csrf_field() ?><button class="ghost sm danger">Remove server</button>
             </form>

@@ -14,6 +14,7 @@ namespace RokBotHub;
 /// </summary>
 public static partial class AgentRules
 {
+    public const int MaxPayloadBytes = 80000, MaxDiagnosticsBytes = 24000;
     public const int MaxEmulators = 32, MaxResults = 100, MaxMessageBytes = 262144, CommandTtlSeconds = 600, MaxClaim = 20;
     public const string TokenPrefix = "rba_";
     /// <summary>Phase A (warhorn-v2-architecture 7): state.bot.marches kept up to this many bytes; configs per message; settings / account size caps; pending-edit window.</summary>
@@ -229,6 +230,8 @@ public static partial class AgentRules
         }
         if (Int(r["version"], 0, 4294967295) is { } v) d["version"] = v;
         if (Int(r["status"], 100, 599) is { } c) d["status"] = c;
+        // ADDED 2026-12-01 (Phase C Logs / Diagnostics): the data of a read command (logs {lines}), bounded copy, <= 80 KB
+        if (r["payload"] is JsonObject pl && AgentPayload.Clean(pl, MaxPayloadBytes) is { } cp) d["payload"] = cp;
         return d.Count > 0 ? d : null;
     }
 
@@ -372,8 +375,11 @@ public static partial class AgentRules
         {
             var cleaned = CleanPc(newPc);
             if (pc["uptimeSec"] is { } old) cleaned["uptimeSec"] = old.DeepClone();
+            if (pc["diagnostics"] is { } oldDiag) cleaned["diagnostics"] = oldDiag.DeepClone();
             pc = cleaned;
         }
+        // ADDED 2026-12-01: the server-level diagnostics block (sent every ~45 s; absent = keep the last one) lives in pc_json.diagnostics
+        if (data["diagnostics"] is JsonObject dg && AgentPayload.Clean(dg, MaxDiagnosticsBytes) is { } cd) pc["diagnostics"] = cd;
         if (Int(data["uptimeSec"], 0, 315360000) is { } up) pc["uptimeSec"] = up;
         pc["transport"] = "ws";
         return (new StateUpdate(Str(data["version"], 40) ?? current.Version, pc.ToJsonString(JsonOut), emus, results), null);

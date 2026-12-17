@@ -1,0 +1,57 @@
+/* RoK Bot Portal - Warhorn Logs tab (.whl*) and Diagnostics page (.whd*), Phase C 2026-12-01. Reuses app.css variables and components
+   (.panel.glass, .chip, buttons, selects). Phones (390 px): one column, nothing wider than the screen; long lines wrap. */
+.whl, .whd, .whl *, .whd * { min-width: 0; }
+.whl h2, .whd h2 { margin: 0 0 6px; }
+.whl-head h2 { margin-bottom: 2px; }
+.whl-sub { margin: 0 0 10px; }
+.whl-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; margin-bottom: 10px; }
+.whl-f { display: grid; gap: 3px; }
+.whl-chk { display: flex; align-items: center; gap: 6px; padding-bottom: 6px; }
+.whl-chk input { width: auto; margin: 0; }
+.whl-sp { flex: 1 1 auto; }
+.whl-note { margin: 0 0 10px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--edge); border-left: 3px solid var(--warn); background: var(--glass); overflow-wrap: anywhere; }
+.whl-log { max-height: 520px; overflow: auto; border: 1px solid var(--edge); border-radius: 12px; background: rgba(4, 8, 18, .72); padding: 8px 10px; font-family: Consolas, "Cascadia Mono", ui-monospace, monospace; font-size: .8rem; line-height: 1.45; }
+.whl-line { display: flex; gap: 8px; align-items: baseline; padding: 1px 0; }
+.whl-t { color: var(--muted); flex: 0 0 auto; }
+.whl-lv { flex: 0 0 3.6em; text-transform: uppercase; font-size: .72rem; color: var(--muted); }
+.whl-x { flex: 1 1 auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.whl-line.lv-warn .whl-lv, .whl-line.lv-warn .whl-x { color: var(--warn); }
+.whl-line.lv-error .whl-lv, .whl-line.lv-error .whl-x { color: #ffb4b4; }
+.whl-line.lv-debug .whl-x { color: var(--soft); }
+.whl-empty { margin: 8px 2px; }
+.whl-status { margin: 8px 0 0; }
+
+.whd-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.whd-top h2 { margin: 0; }
+.whd-sp { flex: 1 1 auto; }
+.whd-msg { margin: 0 0 14px; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--edge); border-left: 3px solid var(--blue); background: var(--glass); overflow-wrap: anywhere; }
+.whd-msg.ok { border-left-color: var(--go); }
+.whd-msg.err { border-left-color: var(--halt); color: #ffd0d0; }
+.whd-msg.off { border-left-color: var(--warn); color: #ffe7a8; }
+.whd-note { margin: 4px 0 10px; line-height: 1.45; }
+.whd-err { margin: 8px 0 0; color: #ffb4b4; font-size: .88rem; overflow-wrap: anywhere; }
+.whd-bad { color: #ffb4b4; }
+.whd-vms { display: grid; gap: 12px; }
+.whd-vm { border: 1px solid var(--edge); border-radius: 14px; padding: 12px 14px; background: rgba(8, 14, 28, .45); }
+.whd-vm header { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.whd-vm h3 { margin: 0 6px 0 0; font-size: 1.02rem; }
+.whd-kv { display: grid; grid-template-columns: minmax(8.5em, max-content) minmax(0, 1fr); gap: 4px 14px; margin: 0; }
+.whd-kv dt { color: var(--muted); font-size: .88rem; }
+.whd-kv dd { margin: 0; overflow-wrap: anywhere; }
+.whd-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; }
+.whd-two.wide { gap: 18px; margin-bottom: 18px; }
+.whd-two.wide > .panel { margin-bottom: 0; }
+.whd-sub { border: 1px solid var(--edge); border-radius: 14px; padding: 12px 14px; background: rgba(8, 14, 28, .45); }
+.whd-sub h3, #whd-admin h3 { margin: 0 0 6px; font-size: 1rem; }
+.whd-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.whd-recent { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: .9rem; }
+.whd-recent li { display: flex; gap: 6px 8px; align-items: baseline; flex-wrap: wrap; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .whd-two, .whd-two.wide { grid-template-columns: minmax(0, 1fr); }
+  .whd-kv { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .whd-kv dt { margin-top: 6px; }
+  .whd-vm header button { flex: 1 1 auto; }
+  .whl-bar > button, .whl-f { flex: 1 1 auto; }
+  .whl-log { max-height: 420px; }
+  .whl-lv { display: none; }
+}

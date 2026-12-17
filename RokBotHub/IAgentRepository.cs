@@ -25,8 +25,9 @@ public interface IAgentRepository
     Task RequeueAsync(long commandId, CancellationToken ct);
     /// <summary>The stored state of a config (null = none yet); Pending is computed against apply_settings commands in flight.</summary>
     Task<AgentRules.ConfigState?> GetConfigStateAsync(long agentId, string name, AgentRules.ConfigUpload incoming, CancellationToken ct);
-    /// <summary>The agent row still exists and its member is active (checked while connected; false = close the socket).</summary>
-    Task<bool> AgentStillValidAsync(long agentId, CancellationToken ct);
+    /// <summary>The agent row still exists, its member is active AND the connection's token is still the agent's current one (a rotated token
+    /// drops the old open socket at the next check; checked while connected; false = close the socket). An empty hash skips the token comparison.</summary>
+    Task<bool> AgentStillValidAsync(long agentId, string tokenHash, CancellationToken ct);
     /// <summary>Apply a decided upload to warhorn_configs (Insert / Overwrite / Conflict; Noop writes nothing).</summary>
     Task WriteConfigAsync(long agentId, AgentRules.ConfigUpload config, AgentRules.ConfigAction action, long? existingId, CancellationToken ct);
     /// <summary>Agents that have at least one queued command (the poll fallback).</summary>

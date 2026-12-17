@@ -66,25 +66,73 @@ function page_login(): void
     render('login', ['title' => 'Sign in']);
 }
 
+/** The throttling key of a client address: IPv4 as is, IPv6 grouped by its /64 (one household / host owns a whole /64). */
+function auth_ip_key(string $ip): string
+{
+    if (!str_contains($ip, ':')) return mb_substr($ip, 0, 64);
+    $bin = @inet_pton($ip);
+    if ($bin === false || strlen($bin) !== 16) return mb_substr($ip, 0, 64);
+    return inet_ntop(substr($bin, 0, 8) . str_repeat("\0", 8)) . '/64';
+}
+
+/** A valid bcrypt hash of a random string nobody knows: verified when the user does not exist so both paths cost the same (no timing enumeration). */
+const AUTH_DUMMY_HASH = '$2y$12$TsJLWt6q4tf4juvez8S1L.7P3QF/1JPEIk0IhfPrNwjV9z.eaWAZS';
+const AUTH_IP_LIMIT = 10, AUTH_USER_LIMIT = 30;   // failures: per IP (/64) per 15 minutes; per username (any IP) per hour
+const AUTH_OK_PREFIX = 'ok:';                     // login_attempts marker row = "this IP signed in as this user recently" (30 days)
+
+/**
+ * The web login's credential check + throttling, shared with POST /api/agent/v1/pair-login (one set of rules).
+ * ['throttled' => true] after AUTH_IP_LIMIT failed attempts from the IP (/64 for IPv6) in 15 minutes, or AUTH_USER_LIMIT failures for ONE username
+ * in an hour (any IP; an IP that signed in as that user within 30 days is exempt, so the owner is never locked out by someone guessing);
+ * ['user' => row] on success; else ['user' => null]. No session, no flash: the caller decides.
+ * The attempt is recorded BEFORE it is counted (a parallel burst cannot slip past the limit); a throttled attempt removes its own row; a success
+ * clears only THIS IP's failures for THIS username (never other usernames' rows, never the 'agent-pair' code-guess rows) and leaves a marker.
+ */
+function auth_check_credentials(string $ip, string $username, #[\SensitiveParameter] string $password): array
+{
+    $ipk = auth_ip_key($ip);
+    $username = mb_substr(mb_strtolower($username), 0, 64);
+    q('INSERT INTO login_attempts (ip, username, ts) VALUES (?, ?, UTC_TIMESTAMP())', [$ipk, $username]);
+    $mine = (int)db()->lastInsertId();
+    $byIp = (int)val("SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND username <> 'agent-pair' AND username NOT LIKE 'ok:%' AND ts > UTC_TIMESTAMP() - INTERVAL 15 MINUTE", [$ipk]);
+    $throttled = $byIp > AUTH_IP_LIMIT;
+    if (!$throttled) {
+        $byUser = (int)val('SELECT COUNT(*) FROM login_attempts WHERE username = ? AND ts > UTC_TIMESTAMP() - INTERVAL 1 HOUR', [$username]);
+        if ($byUser > AUTH_USER_LIMIT) {
+            $known = (int)val('SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND username = ? AND ts > UTC_TIMESTAMP() - INTERVAL 30 DAY', [$ipk, AUTH_OK_PREFIX . mb_substr($username, 0, 60)]);
+            $throttled = $known === 0;
+        }
+    }
+    if ($throttled) {
+        q('DELETE FROM login_attempts WHERE id = ?', [$mine]);
+        return ['throttled' => true, 'user' => null];
+    }
+    $u = row('SELECT * FROM users WHERE username = ? AND active = 1', [$username]);
+    $ok = password_verify($password, $u ? $u['password_hash'] : AUTH_DUMMY_HASH);
+    if (!$u || !$ok) return ['throttled' => false, 'user' => null];   // the attempt row stays = the recorded failure
+    $marker = AUTH_OK_PREFIX . mb_substr($username, 0, 60);
+    q('DELETE FROM login_attempts WHERE ip = ? AND (username = ? OR username = ?)', [$ipk, $username, $marker]);
+    q('INSERT INTO login_attempts (ip, username, ts) VALUES (?, ?, UTC_TIMESTAMP())', [$ipk, $marker]);
+    q('DELETE FROM login_attempts WHERE ts < UTC_TIMESTAMP() - INTERVAL 30 DAY');   // nothing older than the marker window is ever read
+    return ['throttled' => false, 'user' => $u];
+}
+
 function do_login(): void
 {
     $ip = $_SERVER['REMOTE_ADDR'] ?? '?';
-    $username = mb_strtolower(post('username'));
-    $recent = (int)val('SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND ts > UTC_TIMESTAMP() - INTERVAL 15 MINUTE', [$ip]);
-    if ($recent >= 10) {
+    $r = auth_check_credentials($ip, post('username'), post('password'));
+    if ($r['throttled']) {
         flash('error', 'Too many failed attempts. Wait 15 minutes and try again.');
         redirect('/login');
     }
-    $u = row('SELECT * FROM users WHERE username = ? AND active = 1', [$username]);
-    if (!$u || !password_verify(post('password'), $u['password_hash'])) {
-        q('INSERT INTO login_attempts (ip, username, ts) VALUES (?, ?, UTC_TIMESTAMP())', [$ip, mb_substr($username, 0, 64)]);
+    $u = $r['user'];
+    if (!$u) {
         flash('error', 'Wrong username or password.');
         redirect('/login');
     }
     session_regenerate_id(true);
     $_SESSION['uid'] = (int)$u['id'];
     q('UPDATE users SET last_login_at = UTC_TIMESTAMP() WHERE id = ?', [$u['id']]);
-    q('DELETE FROM login_attempts WHERE ip = ?', [$ip]);
     redirect('/');
 }
 

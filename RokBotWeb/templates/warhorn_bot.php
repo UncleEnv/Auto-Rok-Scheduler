@@ -45,7 +45,7 @@ if ($cfg) {
     <div class="muted"><?= warhorn_chip($w) ?> <?= h((string)($w['emu']['name'] ?? $w['emu_key'])) ?>
       <?php if ($assisting): ?> · <span class="chip warn">assisting <?= h($w['owner_name']) ?></span><?php endif; ?></div>
   </div>
-  <div class="row"><a class="btn ghost" href="/">‹ My bots</a></div>
+  <div class="row"><a class="btn ghost" href="/warhorn/<?= (int)$w['agent_id'] ?>/accounts">Manage accounts</a><a class="btn ghost" href="/warhorn/<?= (int)$w['agent_id'] ?>/diagnostics">Diagnostics</a><a class="btn ghost" href="/">‹ My bots</a></div>
 </div>
 
 <?php if ($notice): ?>
@@ -59,6 +59,7 @@ if ($cfg) {
   <button type="button" role="tab" data-wh-tab="setup" aria-selected="false">March setup</button>
   <button type="button" role="tab" data-wh-tab="settings" aria-selected="false">Settings</button>
   <button type="button" role="tab" data-wh-tab="recs" aria-selected="false">Recommendations</button>
+  <button type="button" role="tab" data-wh-tab="logs" aria-selected="false">Logs</button>
   <button type="button" role="tab" data-wh-tab="screenshot" aria-selected="false">Screenshot</button>
 </div>
 
@@ -143,6 +144,9 @@ if ($cfg) {
 <!-- ============================================================ Recommendations + META guide (wh-recs.js / wh-meta.js) -->
 <div data-wh-panel="recs" hidden><div id="wh-recs"></div></div>
 
+<!-- ============================================================ Logs: the technical log (wh-logs.js); the friendly feed is Overview > Activity -->
+<div data-wh-panel="logs" hidden><div id="wh-logs"></div></div>
+
 <!-- ============================================================ Screenshot -->
 <div data-wh-panel="screenshot" hidden>
 <section class="panel glass shot" data-wh-shot="<?= h($base) ?>" data-shot-ms="<?= $shotMs ?>">
@@ -169,3 +173,5 @@ if ($cfg) {
 <script src="/assets/wh-char.js?v=<?= APP_VERSION ?>" defer></script>
 <script src="/assets/wh-recs.js?v=<?= APP_VERSION ?>" defer></script>
 <script src="/assets/wh-meta.js?v=<?= APP_VERSION ?>" defer></script>
+<link rel="stylesheet" href="/assets/wh-diag.css?v=<?= APP_VERSION ?>">
+<script src="/assets/wh-logs.js?v=<?= APP_VERSION ?>" defer></script>

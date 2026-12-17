@@ -270,3 +270,9 @@ ALTER TABLE agent_commands MODIFY COLUMN result_json MEDIUMTEXT NULL;
 -- Warhorn's loadout scan (GET .../presets) and character detection (GET .../characters/detected) ride along with a config upload.
 ALTER TABLE warhorn_configs ADD COLUMN IF NOT EXISTS presets_json MEDIUMTEXT NULL;
 ALTER TABLE warhorn_configs ADD COLUMN IF NOT EXISTS detected_json MEDIUMTEXT NULL;
+
+
+-- v8: sign-in pairing (POST /api/agent/v1/pair-login). machine_id = a random id the bot server generated once per install; the same id signing in
+-- again rotates that server's token instead of adding a duplicate row. NULL for servers paired with a code.
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS machine_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL;
+ALTER TABLE agents ADD INDEX IF NOT EXISTS ix_agent_machine (user_id, machine_id);

@@ -1,0 +1,36 @@
+/* RoK Bot Portal - Warhorn "Manage accounts" (Phase C, 2026-12-01). Namespaced .wha / .wha-*; reuses app.css variables and components
+   (.panel.glass, .chip, buttons, inputs). Phones: one column, nothing wider than the screen. */
+.wha { min-width: 0; max-width: 100%; }
+.wha, .wha * { min-width: 0; }
+.wha-msg { margin: 0 0 14px; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--edge); border-left-width: 3px; border-left-color: var(--blue); background: var(--glass); overflow-wrap: anywhere; }
+.wha-msg.ok { border-left-color: var(--go); }
+.wha-msg.err { border-left-color: var(--halt); color: #ffd0d0; }
+.wha-msg.off { border-left-color: var(--warn); color: #ffe7a8; }
+.wha-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.wha-top h2 { margin: 0; }
+.wha-list { display: grid; gap: 12px; margin-top: 10px; }
+.wha-acct { border: 1px solid var(--edge); border-radius: 14px; padding: 12px 14px; background: rgba(8, 14, 28, .45); }
+.wha-acct.pending { opacity: .75; }
+.wha-ahead { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.wha-name { font-size: 1.05rem; font-weight: 700; overflow-wrap: anywhere; flex: 1 1 220px; margin: 0; }
+.wha-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.wha-chips .chip { margin: 0; overflow-wrap: anywhere; white-space: normal; }
+.wha-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.wha-lock { margin: 10px 0 0; font-size: .84rem; color: var(--warn); }
+.wha-form { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--edge); }
+.wha-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+.wha-grid .wide { grid-column: 1 / -1; }
+.wha-field { display: grid; gap: 5px; }
+.wha-field > label { color: var(--soft); font-size: .88rem; }
+.wha-field .opt { color: var(--muted); }
+.wha-err { margin: 8px 0 0; color: #ffb4b4; font-size: .88rem; min-height: 1.2em; }
+.wha-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.wha-note { margin: 12px 0 0; color: var(--muted); font-size: .84rem; line-height: 1.45; }
+.wha-empty { margin: 8px 0; }
+.wha-recent { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: .88rem; }
+.wha-recent li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; overflow-wrap: anywhere; }
+.wha-gl { margin: 0 0 4px; }
+@media (max-width: 640px) {
+  .wha-grid { grid-template-columns: minmax(0, 1fr); }
+  .wha-acts button { flex: 1 1 auto; }
+}

@@ -12,6 +12,9 @@ require dirname(__DIR__) . '/src/routes.php';
 require dirname(__DIR__) . '/src/api.php';
 require dirname(__DIR__) . '/src/warhorn.php';
 require dirname(__DIR__) . '/src/warhorn_config.php';
+require dirname(__DIR__) . '/src/warhorn_accounts.php';
+require dirname(__DIR__) . '/src/warhorn_diag.php';
+require dirname(__DIR__) . '/src/warhorn_login.php';
 require dirname(__DIR__) . '/src/warhorn_data.php';
 
 // 2026-11-30: no inline script anywhere (JSON data blocks are not executed); inline STYLE attributes are still used by the templates.

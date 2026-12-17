@@ -36,6 +36,7 @@ const AGENT_MAX_PENDING = 20;        // queued + sent commands per agent
 const AGENT_PAIR_MINUTES = 10;
 const AGENT_COMMAND_TTL = 600;       // a command nobody fetched in 10 minutes expires
 const AGENT_USER_COMMANDS = ['start', 'stop', 'stop_after_round', 'city_run', 'screenshot', 'detect_characters'];   // + apply_settings (own route: its args carry the settings)
+// (the account_* / game_account_* commands of Manage accounts are NOT here: own route + validation in src/warhorn_accounts.php)
 const AGENT_EMU_RE = '/^[A-Za-z0-9_-]{1,40}$/';
 const AGENT_ACTIVITY_KINDS = ['march', 'chain', 'city', 'switch', 'wait', 'start', 'stop', 'warn', 'info'];
 const AGENT_ACTIVITY_MAX = 20;       // items of state.bot.activity kept (newest first)
@@ -108,6 +109,7 @@ function agent_result_data(array $r): ?array
     }
     if (($v = agent_int($r['version'] ?? null, 0, 4294967295)) !== null) $d['version'] = $v;
     if (($c = agent_int($r['status'] ?? null, 100, 599)) !== null) $d['status'] = $c;
+    if (($pl = wh_diag_payload($r['payload'] ?? null)) !== null) $d['payload'] = $pl;   // 2026-12-01: logs {lines} (src/warhorn_diag.php)
     return $d ?: null;
 }
 
@@ -230,6 +232,7 @@ function agent_api_dispatch(string $method, string $path): never
     header('Cache-Control: no-store');
     $routes = [
         '#^/api/agent/v1/pair$#'       => 'agent_v1_pair',
+        '#^/api/agent/v1/pair-login$#' => 'agent_v1_pair_login',   // src/warhorn_login.php
         '#^/api/agent/v1/heartbeat$#'  => 'agent_v1_heartbeat',
         '#^/api/agent/v1/screenshot$#' => 'agent_v1_screenshot',
     ];
@@ -239,7 +242,7 @@ function agent_api_dispatch(string $method, string $path): never
             header('Allow: POST');
             api_error(405, 'method_not_allowed', 'Use POST.');
         }
-        $fn === 'agent_v1_pair' ? agent_v1_pair() : $fn(agent_auth());
+        in_array($fn, ['agent_v1_pair', 'agent_v1_pair_login'], true) ? $fn() : $fn(agent_auth());
     }
     api_error(404, 'not_found', 'No such endpoint.');
 }
@@ -279,7 +282,7 @@ function agent_json_body(): array
 /** POST /pair {code, name, pc:{host, os, version}} -> {agentId, token}. The one-time code is consumed. */
 function agent_v1_pair(): never
 {
-    $ip = $_SERVER['REMOTE_ADDR'] ?? '?';
+    $ip = auth_ip_key($_SERVER['REMOTE_ADDR'] ?? '?');
     if ((int)val("SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND username = 'agent-pair' AND ts > UTC_TIMESTAMP() - INTERVAL 15 MINUTE", [$ip]) >= 10) {
         header('Retry-After: 900');
         api_error(429, 'rate_limited', 'Too many wrong codes. Try again in 15 minutes.');
@@ -362,8 +365,10 @@ function agent_v1_heartbeat(array $a): never
     // Rate limit (about 1 request per second per agent) and last_seen in one atomic UPDATE.
     $pc = json_decode((string)$a['pc_json'], true);
     if (!is_array($pc)) $pc = [];
+    $oldDiag = $pc['diagnostics'] ?? null;
     if (isset($data['pc']) && is_array($data['pc'])) $pc = agent_clean_pc($data['pc']) + ['uptimeSec' => $pc['uptimeSec'] ?? null];
     if (($up = agent_int($data['uptimeSec'] ?? null, 0, 315360000)) !== null) $pc['uptimeSec'] = $up;
+    $pc = wh_diag_apply_pc($pc, $oldDiag, $data['diagnostics'] ?? null);   // 2026-12-01: the server-level diagnostics block (src/warhorn_diag.php)
     $pc['transport'] = 'https';   // the hub writes 'ws'; whoever wrote last tells how the server is connected
     $st = q('UPDATE agents SET last_seen = UTC_TIMESTAMP(3), version = ?, pc_json = ?
              WHERE id = ? AND (last_seen IS NULL OR last_seen <= UTC_TIMESTAMP(3) - INTERVAL 500000 MICROSECOND)',
@@ -450,6 +455,8 @@ function agent_v1_screenshot(array $a): never
 /** /warhorn/<agentId>/<emu>[/status|/shot.jpg|/cmd|/settings|/settings/discard|/apply/<cmdId>] (the emulator key is a string, so dispatch() hands the path over). */
 function warhorn_dispatch(string $method, string $path): void
 {
+    if (wh_diag_route($method, $path)) return;   // /warhorn/<agent>/diagnostics[...] and /warhorn/<agent>/<emu>/logs (src/warhorn_diag.php)
+    if (wh_acct_route($method, $path)) return;   // /warhorn/<agent>/accounts[...] (src/warhorn_accounts.php), before the emulator-key routes
     $emu = '([A-Za-z0-9_-]{1,40})';
     if ($method === 'GET' && preg_match("#^/warhorn/(\d+)/$emu$#", $path, $m))             page_warhorn_bot((int)$m[1], $m[2]);
     elseif ($method === 'GET' && preg_match("#^/warhorn/(\d+)/$emu/status$#", $path, $m))  warhorn_status((int)$m[1], $m[2]);
@@ -488,7 +495,7 @@ function warhorn_tiles(?int $userId, ?int $agentId = null, ?string $emu = null):
     if (!$tiles) return [];
     $pending = [];
     $ids = array_values(array_unique(array_map(fn($t) => (int)$t['agent_id'], $tiles)));
-    foreach (rows("SELECT agent_id, emu_key, cmd FROM agent_commands WHERE state IN ('queued','sent')
+    foreach (rows("SELECT agent_id, emu_key, cmd FROM agent_commands WHERE state IN ('queued','sent') AND cmd <> 'logs'
                      AND created_at > UTC_TIMESTAMP() - INTERVAL " . AGENT_COMMAND_TTL . ' SECOND AND agent_id IN (' . implode(',', $ids) . ')') as $c) {
         $pending[$c['agent_id'] . '/' . $c['emu_key']][] = $c['cmd'];
     }
@@ -589,7 +596,7 @@ function warhorn_queue(array $agent, string $emu, string $cmd, int $userId, arra
     $aid = (int)$agent['id'];
     $seen = wh_ts($agent['last_seen']);
     if ($seen === null || $seen <= time() - AGENT_OFFLINE_AFTER) return [null, 'The server "' . $agent['name'] . '" is offline - nothing was queued.'];
-    if ((int)val("SELECT COUNT(*) FROM agent_commands WHERE created_by = ? AND created_at > UTC_TIMESTAMP() - INTERVAL 1 HOUR", [$userId]) >= 300) return [null, 'Too many commands in the last hour - wait a while.'];
+    if ($cmd !== 'logs' && (int)val("SELECT COUNT(*) FROM agent_commands WHERE created_by = ? AND cmd <> 'logs' AND created_at > UTC_TIMESTAMP() - INTERVAL 1 HOUR", [$userId]) >= 300) return [null, 'Too many commands in the last hour - wait a while.'];
     $live = "state IN ('queued','sent') AND created_at > UTC_TIMESTAMP() - INTERVAL " . AGENT_COMMAND_TTL . ' SECOND';
     $same = $dedupe ? val("SELECT id FROM agent_commands WHERE agent_id = ? AND emu_key = ? AND cmd = ? AND $live ORDER BY id DESC LIMIT 1", [$aid, $emu, $cmd]) : null;
     if ($same) return [(int)$same, null];   // already on its way: don't stack duplicates
@@ -615,13 +622,13 @@ function page_warhorn_bot(int $agentId, string $emu): void
     $u = current_user();
     $cmds = rows('SELECT c.id, c.cmd, c.state, c.result_json, c.created_at, c.done_at, u.display_name AS who
                   FROM agent_commands c LEFT JOIN users u ON u.id = c.created_by
-                  WHERE c.agent_id = ? AND c.emu_key = ? ORDER BY c.id DESC LIMIT 12', [$agentId, $emu]);
+                  WHERE c.agent_id = ? AND c.emu_key = ? AND c.cmd <> \'logs\' ORDER BY c.id DESC LIMIT 12', [$agentId, $emu]);
     $cfgName = (string)($w['bot']['config'] ?? '');
     $cfg = $cfgName !== '' ? wh_config_row($agentId, $cfgName) : null;
     $apply = $cfg ? wh_last_apply($agentId, $emu, $cfgName) : null;
     if ($cfg) $cfg = wh_config_reconcile($cfg, $apply);
     $tab = (string)($_GET['tab'] ?? 'overview');
-    if (!in_array($tab, ['overview', 'setup', 'settings', 'screenshot'], true)) $tab = 'overview';
+    if (!in_array($tab, ['overview', 'setup', 'settings', 'logs', 'screenshot'], true)) $tab = 'overview';
     render('warhorn_bot', ['title' => warhorn_title($w), 'w' => $w, 'cmds' => $cmds, 'cfg' => $cfg, 'apply' => $apply, 'tab' => $tab,
                            'assisting' => (int)$agent['user_id'] !== (int)$u['id'], 'owner' => $agent]);
 }

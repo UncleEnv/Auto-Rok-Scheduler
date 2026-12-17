@@ -11,8 +11,10 @@ using System.Threading.Channels;
 namespace RokBotHub;
 
 /// <summary>One open agent connection. Sends are serialised (one writer at a time).</summary>
-public sealed class AgentConnection(AgentIdentity identity, WebSocket ws)
+public sealed class AgentConnection(AgentIdentity identity, WebSocket ws, string tokenHash = "")
 {
+    /// <summary>SHA-256 of the token this connection authenticated with (compared at every validity re-check, so a rotated token ends the old socket).</summary>
+    public string TokenHash { get; } = tokenHash;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private long _lastRx = Environment.TickCount64;
     public WebSocket Socket { get; } = ws;
@@ -140,7 +142,7 @@ public sealed class HubService(IAgentRepository repo, HubConfig cfg, IIngestRela
                 {
                     lastCheck.Restart();
                     bool valid;
-                    try { valid = await Repo.AgentStillValidAsync(c.AgentId, ct); } catch (Exception ex) when (ex is not OperationCanceledException) { valid = true; }   // a DB hiccup never drops a good agent
+                    try { valid = await Repo.AgentStillValidAsync(c.AgentId, c.TokenHash, ct); } catch (Exception ex) when (ex is not OperationCanceledException) { valid = true; }   // a DB hiccup never drops a good agent
                     if (!valid)
                     {
                         HubLog.Warn($"agent {c.AgentId}: removed or member disabled, dropping");
@@ -380,12 +382,13 @@ public static class HubApp
             var token = AgentRules.BearerToken(ctx.Request.Headers.Authorization.ToString());
             if (token is null || !AgentRules.TokenLooksValid(token)) { ctx.Response.StatusCode = 401; return; }
             AgentIdentity? who;
-            try { who = await repo.FindByTokenHashAsync(AgentRules.TokenHash(token), ctx.RequestAborted); }
+            var tokenHash = AgentRules.TokenHash(token);
+            try { who = await repo.FindByTokenHashAsync(tokenHash, ctx.RequestAborted); }
             catch (Exception ex) { HubLog.Error($"auth lookup failed: {ex.GetType().Name}: {ex.Message}"); ctx.Response.StatusCode = 503; return; }
             if (who is null || !who.UserActive) { ctx.Response.StatusCode = 401; return; }
 
             using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
-            var conn = new AgentConnection(who, ws);
+            var conn = new AgentConnection(who, ws, tokenHash);
             var replaced = await hub.RegisterAsync(conn);
             HubLog.Info($"agent {who.Id} connected{(replaced ? " (replaced its previous connection)" : "")}; {hub.Count} online");
             try

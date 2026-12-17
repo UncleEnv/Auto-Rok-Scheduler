@@ -107,6 +107,25 @@ Check("activity: a bot without activity gets neither key; a non-list is ignored"
 var resFlat = JsonNode.Parse("{\"id\":5,\"ok\":true,\"applied\":\"partial\",\"changed\":[\"num_marches\",\"rest\"],\"live\":[\"num_marches\"],\"pendingRestart\":[\"rest\"],\"version\":8,\"status\":409,\"junk\":1}")!.AsObject();
 Check("result data: flat applied / changed / live / pendingRestart / version / status kept, junk dropped", AgentRules.ResultData(resFlat)!.ToJsonString() == "{\"applied\":\"partial\",\"changed\":[\"num_marches\",\"rest\"],\"live\":[\"num_marches\"],\"pendingRestart\":[\"rest\"],\"version\":8,\"status\":409}" && AgentRules.ResultData(JsonNode.Parse("{\"id\":1}")!.AsObject()) is null);
 
+// ---- Phase C Logs / Diagnostics (2026-12-01): result payload + the pc_json.diagnostics block
+var plRes = JsonNode.Parse("{\"id\":9,\"ok\":true,\"message\":\"2 log line(s)\",\"payload\":{\"lines\":[{\"at\":\"2026-12-01T08:00:00Z\",\"level\":\"warn\",\"text\":\"a\\u0001b\"},{\"at\":\"x\",\"level\":\"info\",\"text\":\"" + new string('q', 900) + "\"}],\"truncated\":false}}")!.AsObject();
+var plData = AgentRules.ResultData(plRes)!;
+Check("result payload: kept (lists / objects), control characters stripped, strings cut to 600", plData["payload"]!["lines"]!.AsArray().Count == 2 && plData["payload"]!["lines"]![0]!["text"]!.ToString() == "ab" && plData["payload"]!["lines"]![1]!["text"]!.ToString().Length == 600);
+var hugeLines = new JsonArray(); for (var i = 0; i < 600; i++) hugeLines.Add(new JsonObject { ["at"] = "2026-12-01T08:00:00Z", ["level"] = "info", ["text"] = new string('w', 600) });
+Check("result payload: over 80 KB = dropped (never stored half)", AgentRules.ResultData(new JsonObject { ["id"] = 1, ["payload"] = new JsonObject { ["lines"] = hugeLines } }) is null);
+Check("result payload: only objects (a string / list payload is ignored), flat apply_settings fields still work next to it", AgentRules.ResultData(JsonNode.Parse("{\"id\":1,\"payload\":\"x\"}")!.AsObject()) is null && AgentRules.ResultData(JsonNode.Parse("{\"id\":1,\"version\":3,\"payload\":{\"a\":1}}")!.AsObject())!.ToJsonString() == "{\"version\":3,\"payload\":{\"a\":1}}");
+var deep = JsonNode.Parse("{\"a\":{\"b\":{\"c\":{\"d\":{\"e\":{\"f\":{\"g\":1}}}}}}}")!;
+Check("payload clean: depth limited to 6 (deeper levels become null)", AgentPayload.Clean(deep, 10000)!.ToJsonString().Contains("\"g\"") == false);
+var diagState = JsonNode.Parse("{\"type\":\"state\",\"version\":\"1.2.3\",\"emulators\":[],\"diagnostics\":{\"at\":\"2026-12-01T08:00:00Z\",\"capture\":{\"vms\":[{\"vm\":\"leidian0\",\"running\":true,\"bytes\":5000000}]},\"junk\":null}}")!.AsObject();
+var (dUpd, dErr) = AgentRules.ParseState(diagState, new AgentIdentity(7, true, "0.9", "{\"host\":\"PC\"}"), DateTime.UtcNow);
+Check("diagnostics: stored in pc_json.diagnostics (cleaned)", dErr is null && dUpd!.PcJson.Contains("\"diagnostics\":{\"at\":\"2026-12-01T08:00:00Z\"") && dUpd.PcJson.Contains("\"bytes\":5000000"), dUpd?.PcJson);
+var (dUpd2, _) = AgentRules.ParseState(JsonNode.Parse("{\"type\":\"state\",\"version\":\"1.2.3\",\"emulators\":[],\"pc\":{\"host\":\"PC2\"}}")!.AsObject(), new AgentIdentity(7, true, "0.9", dUpd!.PcJson), DateTime.UtcNow);
+Check("diagnostics: a state without the block (and a pc refresh) keeps the last one", dUpd2!.PcJson.Contains("\"diagnostics\":{\"at\"") && dUpd2.PcJson.Contains("PC2"), dUpd2.PcJson);
+var bigDiag = new JsonObject { ["capture"] = new JsonObject { ["vms"] = new JsonArray() } };
+for (var j = 0; j < 3; j++) { var part = new JsonObject(); for (var i = 0; i < 20; i++) part["k" + i] = new string((char)(120 + j), 600); ((JsonObject)bigDiag["capture"]!)["p" + j] = part; }
+var (dUpd3, _) = AgentRules.ParseState(new JsonObject { ["type"] = "state", ["emulators"] = new JsonArray(), ["diagnostics"] = bigDiag }, new AgentIdentity(7, true, "0.9", dUpd.PcJson), DateTime.UtcNow);
+Check("diagnostics: a block over 24 KB is ignored, the previous one stays", dUpd3!.PcJson.Contains("\"bytes\":5000000") && !dUpd3.PcJson.Contains("xxxx"));
+
 var cfgMsg = JsonNode.Parse("""
 {"type":"configs","configs":[
  {"name":"Env F9 - F12","gameAccount":"ga-0123456789ab","account":{"name":"Env F9 - F12","emulator_type":"ldplayer","adb_host":"127.0.0.1","adb_port":5555,"vm":"leidian0","mainCharacter":"Env","captcha_api_key":"***","password":"x","apiToken":"t"},
@@ -328,6 +347,14 @@ Check("recheck: agent connected", a5 is not null && await Until(() => hub.IsConn
 repo.Agents[2].Active = false;
 Check("recheck: when the member is disabled / the agent removed the hub closes its socket", await Until(() => !hub.IsConnected(2), 4000) || a5!.State != WebSocketState.Open);
 repo.Agents[2].Active = true;
+// a rotated token (pair-login again on the same machine) ends the old open socket at the next check
+await Task.Delay(700);
+var a5b = await Connect(TokenB);
+Check("recheck: agent connected again", a5b is not null && await Until(() => hub.IsConnected(2)));
+var oldHash = repo.Agents[2].Hash;
+repo.Agents[2].Hash = AgentRules.TokenHash("rba_rotated_token_0123456789abcdef0123456789");
+Check("recheck: a rotated token drops the old socket (the new token is a different one)", await Until(() => !hub.IsConnected(2), 4000) || a5b!.State != WebSocketState.Open);
+repo.Agents[2].Hash = oldHash;
 hub.RecheckInterval = TimeSpan.FromSeconds(30);
 
 // a 150 KB state (marches + stats) is accepted now (limit 256 KB)
@@ -364,7 +391,7 @@ sealed class FakeRepo : IAgentRepository
     private readonly Dictionary<(long, string), CfgRow> _cfgs = new();
     public int ConfigWrites;
     public CfgRow? Config(long agent, string name) { lock (_l) return _cfgs.GetValueOrDefault((agent, name)); }
-    public Task<bool> AgentStillValidAsync(long agent, CancellationToken ct) { lock (_l) return Task.FromResult(Agents.TryGetValue(agent, out var a) && a.Active); }
+    public Task<bool> AgentStillValidAsync(long agent, string tokenHash, CancellationToken ct) { lock (_l) return Task.FromResult(Agents.TryGetValue(agent, out var a) && a.Active && (tokenHash.Length == 0 || a.Hash == tokenHash)); }
     public int FailConfigsOnce;   // test hook: the next GetConfigState throws (a DB hiccup / duplicate key), the hub retries
     public Task<AgentRules.ConfigState?> GetConfigStateAsync(long agent, string name, AgentRules.ConfigUpload incoming, CancellationToken ct)
     {
